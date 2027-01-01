@@ -44,4 +44,19 @@ pub fn with(text: str, name: str, value: str) -> str {
 }
 
 /// The text without this name: every line that has it goes, or an earlier one would count from then on.
-pub fn without(text: str, name: str) -> str { if name == "" then "" else copy text }
+pub fn without(text: str, name: str) -> str {
+    var left = ""
+    var from = 0
+    var start = 0
+    for line in text.split("\n") {
+        let next = start + line.len + 1
+        if after(line, name) >= 0 {
+            left = "{left}{text[from..start]}"
+            from = next
+        }
+        start = next
+    }
+    // The last line has no end, and then it stands behind the text.
+    if from < text.len { left = "{left}{text[from..]}" }
+    left
+}
