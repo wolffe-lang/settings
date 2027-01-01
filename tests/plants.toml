@@ -174,7 +174,7 @@ red = ["edit.two.points", "edit.out.two.points"]
 [[plant]]
 name = "make a folder to take nothing out of it"
 file = "store/store.lu"
-edits = [["        not_found => { return SAME },\n", "        not_found => {},\n"]]
+edits = [["        not_found => { return SAME },\n", "        not_found => { return change(path, name, \"\", true) },\n"]]
 family = "store"
 red = ["save.out.of.nothing"]
 
