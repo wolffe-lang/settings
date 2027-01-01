@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Build settings: .work/settings/settings.
+
+    python3 -I tools/build
+
+What it is built from are links in .work/settings/: our own modules, and the libraries in .deps/, which must be the pinned ones.
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WOLF = (ROOT / ".wolf-bin" / "bin" / "wolf").resolve()
+
+
+def stage(home):
+    shutil.rmtree(home, ignore_errors=True)
+    home.mkdir(parents=True)
+    for path in sorted(ROOT.iterdir()):
+        if path.name[0] != "." and path.name != "tests" and (path.is_dir() and any(path.glob("*.lu")) or path.name == "settings.lu"):
+            (home / path.name).symlink_to(path)
+    for name in ("pigment", "glyph"):
+        (home / name).symlink_to((ROOT / ".deps" / name).resolve())
+    (home / "timber").mkdir()
+    for path in sorted((ROOT / ".deps" / "timber").iterdir()):
+        if path.is_dir() and any(path.glob("*.lu")):
+            (home / "timber" / path.name).symlink_to(path.resolve())
+
+
+def main():
+    subprocess.run([sys.executable, "-I", ROOT / "tools/fetch-libraries", "--check"], check=True, stdout=subprocess.DEVNULL)
+    home = ROOT / ".work" / "settings"
+    stage(home)
+    got = subprocess.run([WOLF, "build", "--release", "--deny-warnings", "--error-limit=0", "settings.lu", "-o", "settings"], cwd=home,
+                         env={**os.environ, "WOLF_STD": str(WOLF.parent / "std")}, capture_output=True, text=True)
+    if got.returncode:
+        print((got.stdout + got.stderr)[-8000:])
+        raise SystemExit("FAIL settings does not build")
+    print(f"PASS {home / 'settings'}")
+
+
+if __name__ == "__main__":
+    main()
