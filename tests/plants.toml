@@ -184,3 +184,10 @@ file = "lines/lines.lu"
 edits = [["    if from < text.len {", "    if from < 0 {"]]
 family = "lines"
 red = ["edit.out", "edit.out.crlf", "edit.out.none", "edit.out.two.points"]
+
+[[plant]]
+name = "leave a last line without an end"
+file = "lines/lines.lu"
+edits = [["        if after(line, name) >= 0 {\n            left", "        if next <= text.len && after(line, name) >= 0 {\n            left"]]
+family = "lines"
+red = ["edit.out.last"]
