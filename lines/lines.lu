@@ -3,8 +3,42 @@
 //! The file is a line of `name = value` for each setting. What is empty or begins with `#` is nothing, and of two lines with one
 //! name the later counts. The desktop's server reads it so, and what it would pass over stays here as it stands.
 
+// Where the value of this name begins behind the line's first `=`, or -1 if the line is not about it. No name begins with `#`.
+fn after(line: str, name: str) -> int {
+    let equals = line.find("=") else return -1
+    if line[0..equals].trim() == name then equals + 1 else -1
+}
+
+// The line with another value, and with the same blanks and the same end.
+fn changed(line: str, from: int, value: str) -> str {
+    let rest = line[from..]
+    let old = rest.trim()
+    if old == "" {
+        let end = if line.ends_with("\r") then "\r" else ""
+        return "{line[0..from]} {value}{end}"
+    }
+    // Only blanks stand before it, so the first place is its own.
+    let at = rest.find(old) else 0
+    "{line[0..from + at]}{value}{rest[at + old.len..]}"
+}
+
 /// The text with this value for this name. It goes into the last line that has the name, or into a new one at the end.
-#[allow(w0314)]
 pub fn with(text: str, name: str, value: str) -> str {
-    copy text
+    var start = 0
+    var first = -1
+    var end = 0
+    for line in text.split("\n") {
+        if after(line, name) >= 0 {
+            first = start
+            end = start + line.len
+        }
+        start += line.len + 1
+    }
+    if first >= 0 {
+        let line = text[first..end]
+        return "{text[0..first]}{changed(line, after(line, name), value)}{text[end..]}"
+    }
+    let over = if text.contains("\r\n") then "\r\n" else "\n"
+    let gap = if text == "" || text.ends_with("\n") then "" else over
+    "{text}{gap}{name} = {value}{over}"
 }
