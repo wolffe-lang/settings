@@ -9,6 +9,7 @@
 Every row must be named by at least one fault, or this fails: a row that nothing turns red proves nothing.
 """
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -52,6 +53,7 @@ def rows(family, tree):
 def named():
     live = "".join((ROOT / x).read_text() for x in ("tools/check-rows", "tests/window/rows.py"))
     return {*re.findall(r'\("((?:save|limit|window|program)\.[^"]+)", \w+\)', live),
+            *re.findall(r'"(static\.[a-z.]+)": \(', live),
             *(n for f in ("lines", "state") for n in re.findall(r'^ *is\(\s*"([^"]+)"', (ROOT / "tests" / f / "main.lu").read_text(), re.M))}
 
 
@@ -76,6 +78,10 @@ def main():
     if bare or strange:
         raise SystemExit(f"FAIL no fault for {sorted(bare)}; no such row {sorted(strange)}")
     plants = [x for x in plants if (not a.only or any(o in x["name"] for o in a.only)) and (not a.family or x["family"] in a.family)]
+    if sys.platform != "linux" or os.uname().machine != "x86_64":
+        for plant in (x for x in plants if x["family"] == "static"):
+            print(f"SKIP {plant['name']}: it needs Linux x86-64")
+        plants = [x for x in plants if x["family"] != "static"]
     if a.part:
         n, m = map(int, a.part.split("/"))
         plants = plants[n - 1::m]
