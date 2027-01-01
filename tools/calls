@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Run a program and write down which system calls it makes, and every process that it starts. On Linux x86-64 only.
+
+    python3 -I tools/calls REPORT -- PROGRAM [ARGUMENT...]
+
+REPORT gets one line a call: its number, and how often it was made; and `ended N` for each process that signal N ended. The exit code is the program's own, or 128 and the signal. If
+this is ended, the system ends what it watches.
+"""
+import collections
+import ctypes
+import os
+import signal
+import struct
+import sys
+
+TRACEME, CONT_TO_CALL, SETOPTIONS, CALL_INFO = 0, 24, 0x4200, 0x420E
+# Calls stop with a number of their own; forks, clones and new programs are followed; all end with this one.
+FOLLOW = 1 | 2 | 4 | 8 | 16 | 0x100000
+ENTRY = 1
+WALL = 0x40000000
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.ptrace.argtypes = [ctypes.c_long, ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
+libc.ptrace.restype = ctypes.c_long
+
+
+def ptrace(what, pid, a=0, b=0):
+    """Answers below 0 when the process is gone in the meantime, which is no mistake."""
+    return libc.ptrace(what, pid, a, b)
+
+
+def main():
+    if sys.platform != "linux" or os.uname().machine != "x86_64" or sys.argv[2:3] != ["--"]:
+        raise SystemExit("usage, on Linux x86-64: tools/calls REPORT -- PROGRAM [ARGUMENT...]")
+    report, command = sys.argv[1], sys.argv[3:]
+    first = os.fork()
+    if first == 0:
+        try:
+            ptrace(TRACEME, 0)
+            os.kill(os.getpid(), signal.SIGSTOP)
+            os.execv(command[0], command)
+        finally:
+            os._exit(127)
+    os.waitpid(first, 0)
+    if ptrace(SETOPTIONS, first, 0, FOLLOW) < 0:
+        os.kill(first, signal.SIGKILL)
+        raise SystemExit(f"FAIL this system does not let a program watch its own child: {os.strerror(ctypes.get_errno())}")
+    ptrace(CONT_TO_CALL, first)
+    seen, known, code, ended = collections.Counter(), {first}, None, []
+    room = ctypes.create_string_buffer(88)
+    while True:
+        try:
+            pid, status = os.waitpid(-1, WALL)
+        except ChildProcessError:
+            break
+        if os.WIFEXITED(status) or os.WIFSIGNALED(status):
+            if os.WIFSIGNALED(status):
+                ended.append(os.WTERMSIG(status))
+            if pid == first:
+                code = os.waitstatus_to_exitcode(status)
+            continue
+        stopped, passed_on = os.WSTOPSIG(status), 0
+        if stopped == signal.SIGTRAP | 0x80:
+            if ptrace(CALL_INFO, pid, len(room), ctypes.addressof(room)) > 0 and room.raw[0] == ENTRY:
+                seen[struct.unpack_from("<Q", room.raw, 24)[0]] += 1
+        elif status >> 16:
+            pass
+        elif stopped == signal.SIGSTOP and pid not in known:
+            # A new process stops once before its first step.
+            pass
+        else:
+            passed_on = stopped
+        known.add(pid)
+        ptrace(CONT_TO_CALL, pid, 0, passed_on)
+    with open(report, "w") as f:
+        f.writelines(f"{number} {many}\n" for number, many in sorted(seen.items()))
+        f.writelines(f"ended {number}\n" for number in ended)
+    return code if code >= 0 else 128 - code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
