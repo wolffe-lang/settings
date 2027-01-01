@@ -1,4 +1,4 @@
-//! One change to a file: PATH NAME VALUE. Prints what came of it.
+//! One change to a file: PATH NAME VALUE, or --without PATH NAME. Prints what came of it.
 
 use std.env
 use store
@@ -7,6 +7,10 @@ fn main() -> int {
     let args = env.args()
     if args.len < 3 { return 2 }
     let of = args.len - 3
+    if args[of] == "--without" {
+        print("{store.remove(args[of + 1], args[of + 2])}")
+        return 0
+    }
     print("{store.save(args[of], args[of + 1], args[of + 2])}")
     0
 }

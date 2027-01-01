@@ -135,7 +135,8 @@ class Disk:
         for key, said in (("SETTINGS_FAULT", fault), ("SETTINGS_RUN", meanwhile), ("SETTINGS_COUNT", count)):
             if said:
                 env[key] = str(said)
-        return subprocess.Popen([self.program, self.file, name, value], env=env, cwd=self.home, stdin=subprocess.DEVNULL,
+        words = ["--without", self.file, name] if value is None else [self.file, name, value]
+        return subprocess.Popen([self.program, *words], env=env, cwd=self.home, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, umask=umask)
 
     def end(self, p):
@@ -305,9 +306,27 @@ def same(d):
     is_((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
 
 
+def out(d):
+    """A line is taken out, by the same way as a value is changed. Once it is gone nothing is written."""
+    d.write(OLD, 0o640)
+    came, calls = d.calls(value=None)
+    is_((came, d.text(), stat.S_IMODE(d.file.stat().st_mode)), (SAVED, "# mine\nscale = 2\n", 0o640))
+    is_([c for c in calls if c in ("write", "fsync", "rename")], ["write", "fsync", "rename", "fsync"])
+    came, calls = d.calls(value=None)
+    is_((came, [c for c in calls if c != "create"]), (SAME, []))
+    d.write("look = dark\n")
+    is_((d.save(value=None), d.text()), (SAVED, ""))
+
+
+def out_of_nothing(d):
+    """Without a file there is nothing to take out, and nothing is made."""
+    is_((d.save(value=None), list(d.home.iterdir())), (SAME, []))
+
+
 STORE = [("save.whole", whole), ("save.synced", synced), ("save.full-disk", full_disk), ("save.link", link), ("save.link.to.nothing", link_to_nothing),
          ("save.mode", mode), ("save.read-only", read_only), ("save.raced", raced), ("limit.rename-instant", rename_instant),
-         ("limit.silent-disk.save", silent_disk), ("save.two", two), ("save.bad", bad), ("save.new", new), ("save.same", same)]
+         ("limit.silent-disk.save", silent_disk), ("save.two", two), ("save.bad", bad), ("save.new", new), ("save.same", same),
+         ("save.out", out), ("save.out.of.nothing", out_of_nothing)]
 
 
 def store(home, failures, quiet):

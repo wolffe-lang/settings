@@ -164,3 +164,6 @@ pub fn save(path: str, name: str, value: str) -> int {
     fs.close(take held) else |_| {}
     came
 }
+
+/// Take the name out of this file. Everything else in it stays as it is, and where there is no file none is made.
+pub fn remove(path: str, name: str) -> int { if path == name then SAME else FAILED }

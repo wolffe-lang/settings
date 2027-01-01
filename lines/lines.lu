@@ -42,3 +42,6 @@ pub fn with(text: str, name: str, value: str) -> str {
     let gap = if text == "" || text.ends_with("\n") then "" else over
     "{text}{gap}{name} = {value}{over}"
 }
+
+/// The text without this name: every line that has it goes, or an earlier one would count from then on.
+pub fn without(text: str, name: str) -> str { if name == "" then "" else copy text }

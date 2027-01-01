@@ -52,6 +52,37 @@ fn main() -> !int {
         "scale = 2\r\nlook = light\r\n",
     )
     is("edit.add.first", lines.with("", "look", "light"), "look = light\n")
+    // A name of a program may have several points, and is a name like any other.
+    let many = "glade.label_names = 1\nglade.label_names.red = Red\nglade.label_names.red.x = 2\n"
+    is(
+        "edit.two.points",
+        lines.with(many, "glade.label_names.red", "Now"),
+        many.replace("Red", "Now"),
+    )
+    is(
+        "edit.out.two.points",
+        lines.without(many, "glade.label_names.red"),
+        "glade.label_names = 1\nglade.label_names.red.x = 2\n",
+    )
+    is(
+        "edit.out",
+        lines.without("# mine\n look =dark \n\nscale = 2\n", "look"),
+        "# mine\n\nscale = 2\n",
+    )
+    // Else the earlier one would count from then on.
+    is(
+        "edit.out.all",
+        lines.without("look = dark\nscale = 2\nlook = grey\n", "look"),
+        "scale = 2\n",
+    )
+    is("edit.out.last", lines.without("scale = 2\nlook = dark", "look"), "scale = 2\n")
+    is("edit.out.crlf", lines.without("look = dark\r\nscale = 2\r\n", "look"), "scale = 2\r\n")
+    is(
+        "edit.out.like",
+        lines.without("looks = 1\n#look = 2\nlook\nlook = 3\n", "look"),
+        "looks = 1\n#look = 2\nlook\n",
+    )
+    is("edit.out.none", lines.without("scale = 2", "look"), "scale = 2")
     print("DONE lines")
     0
 }
