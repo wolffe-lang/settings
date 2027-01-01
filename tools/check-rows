@@ -12,7 +12,7 @@ Every family under tests/ is one program, built in a directory of its own.
 `lines` and `state` print their rows themselves, on every engine. `store` is a program that saves one value, and its rows are written here: what
 stands on the disk afterwards, also when the system refuses a call, the program is killed before one, or another program writes in
 between. tests/faults/ does that. `window` is the real program, in a session of the real display server without a screen: its rows are in
-tests/window/rows.py, and tools/build-server makes the server.
+tests/window/rows.py, and tools/build-server makes the server. `static` is the program as PAX wants it, on Linux x86-64 only.
 """
 import argparse
 import collections
@@ -34,7 +34,7 @@ BIN = ROOT / ".wolf-bin" / "bin"
 WORK = ROOT / ".work" / "rows"
 MODULES = ("lines", "start", "state", "store", "words")
 ENGINES = ("native", "checked", "lupin")
-FAMILIES = {"lines": ENGINES, "state": ENGINES, "store": ("native",), "window": ("native",)}
+FAMILIES = {"lines": ENGINES, "state": ENGINES, "store": ("native",), "window": ("native",), "static": ("native",)}
 SECONDS = 600
 sys.dont_write_bytecode = True
 SAVED, SAME, BUSY, DENIED, NOT_TEXT, LARGE, ODD, FAILED = range(8)
@@ -61,7 +61,7 @@ def stage(family):
     home = WORK / family
     shutil.rmtree(home, ignore_errors=True)
     home.mkdir(parents=True)
-    for path in (ROOT / "tests" / family).iterdir():
+    for path in (ROOT / "tests" / family).iterdir() if (ROOT / "tests" / family).is_dir() else ():
         if path.is_file():
             shutil.copy(path, home / path.name)
     for name in MODULES:
@@ -374,6 +374,50 @@ def window(home, failures, quiet, only):
     return len(rows)
 
 
+# Calls that PAX does not answer and that nobody misses: the C library tries them in every program at its start, and goes on without.
+SPARED = {273: "set_robust_list", 334: "rseq"}
+
+
+def static(failures, quiet):
+    """The program without a loader and libraries, as PAX wants it: it changes two settings, and every system call is written down. PAX
+    answers those of pins/pax-calls."""
+    if sys.platform != "linux" or os.uname().machine != "x86_64":
+        print("SKIP the family static: it needs Linux x86-64")
+        return 0
+    got = run([sys.executable, "-I", ROOT / "tools" / "build", "--static"], ROOT)
+    if got.returncode:
+        raise SystemExit(got.stdout + got.stderr)
+    spec = importlib.util.spec_from_file_location("window_rows", ROOT / "tests" / "window" / "rows.py")
+    live = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(live)
+    at, wrong, text = live.Home(ROOT), "", ""
+    try:
+        try:
+            at.play(live.OPEN + live.IN + live.LEFT + live.BACK + live.DOWN + live.IN + live.RIGHT + live.BACK + live.DOWN + "close\nwait exit 0\n",
+                    program=f"TIMBER_ICONS='{at.icons}' exec '{sys.executable}' -I '{ROOT}/tools/calls' '{at.dir}/calls' -- '{ROOT}/.work/static/settings'")
+            text = at.text()
+        except (live.Wrong, OSError) as e:
+            wrong = str(e)[:400]
+        report = at.dir / "calls"
+        said = [x.split() for x in report.read_text().splitlines()] if report.exists() else []
+    finally:
+        at.gone()
+    answered = dict(x.split() for x in (ROOT / "pins" / "pax-calls").read_text().splitlines() if x[:1].isdigit())
+    made = {int(a): int(b) for a, b in said if a != "ended"}
+    missing = sorted(x for x in made if str(x) not in answered and x not in SPARED)
+    print("system calls:", ", ".join(f"{answered.get(str(x)) or SPARED.get(x, f'number {x}')} {n}" for x, n in sorted(made.items())))
+    rows = {"static.changes.settings": (not wrong and text == "look = light\nrepeat_delay = 700\n", f"{text!r} {wrong}"),
+            # Fewer than 20 were not all.
+            "static.calls.that.pax.answers": (len(made) >= 20 and not missing, f"{len(made)} calls, not answered: {missing}"),
+            "static.ends.by.itself": (bool(said) and not [x for x in said if x[0] == "ended"], f"{[x for x in said if x[0] == 'ended']}")}
+    for name, (good, why) in rows.items():
+        if not good:
+            failures.append(f"native static: {name} (got {why})")
+        elif not quiet:
+            print("PASS", name)
+    return len(rows)
+
+
 def store(home, failures, quiet):
     if os.geteuid() == 0:
         raise SystemExit("FAIL the rows of the disk mean nothing as root, who may do everything")
@@ -399,6 +443,9 @@ def main():
     for family in a.family or FAMILIES:
         home = stage(family)
         engines = [e for e in a.engine or ENGINES if e in FAMILIES[family]]
+        if family == "static":
+            count += static(failures, a.quiet) if engines else 0
+            continue
         if family == "window":
             count += window(home, failures, a.quiet, a.row) if engines else 0
             continue
