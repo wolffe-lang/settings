@@ -1,4 +1,14 @@
 //! store: the settings' file on the disk. It is never there by halves, and what somebody else wrote into it stays.
+//!
+//! A new file is written beside the old one, put on the disk, and only then given its name. Whoever saves holds a lock on a file
+//! that is never renamed. Just before the rename the old file is read once more: if another program changed it meanwhile, all is
+//! done again from what stands there now. What is changed after that last look and before the rename is lost; no system has a call
+//! that would close this gap.
+//!
+//! All of this happens in the caller's own turn. On a disk that does not answer, the caller waits as long as the disk does.
+
+use lines
+use std.fs
 
 /// The value stands in the file now.
 pub const SAVED: int = 0
@@ -24,7 +34,133 @@ pub const ODD: int = 6
 /// The system could not do it. The file is as it was.
 pub const FAILED: int = 7
 
+// The desktop's server reads no larger file.
+const LARGEST: int = 1048576
+
+// For the user alone: a new file, and a new folder.
+const OWN_FILE: int = 384
+
+const OWN_FOLDER: int = 448
+
+// In `fs.access`: may it be written?
+const WRITE: int = 2
+
+// What stands in the file. `why` is SAVED if it could be read, or if there is none.
+struct Old {
+    why: int,
+    is_there: bool,
+    text: str,
+    mode: int,
+}
+
+fn no(why: int) -> Old { Old { why: why, is_there: false, text: "", mode: OWN_FILE } }
+
+fn look(file: str) -> Old {
+    let info = fs.lstat(file) else |e| return match e {
+        not_found => no(SAVED),
+        denied => no(DENIED),
+        io => no(FAILED),
+    }
+    if info.kind != 0 { return no(ODD) }
+    if info.size > LARGEST { return no(LARGE) }
+    fs.access(file, WRITE) else |_| { return no(DENIED) }
+    let text = fs.read_text(file) else |e| return match e {
+        // It went in this moment.
+        not_found => no(SAVED),
+        denied => no(DENIED),
+        io => no(FAILED),
+        utf8 => no(NOT_TEXT),
+    }
+    Old { why: SAVED, is_there: true, text: text, mode: info.mode }
+}
+
+fn of_refusal(is_denied: bool) -> int { if is_denied then DENIED else FAILED }
+
+// Write all of it into a new file, and wait until the disk has it.
+fn lay(file: str, text: str, mode: int) -> int {
+    // One that is there was left by a program that was ended: whoever writes one holds the lock.
+    fs.remove(file) else |_| {}
+    var f = fs.create_new_with_mode(file, OWN_FILE) else |e| return match e {
+        denied => DENIED,
+        _ => FAILED,
+    }
+    var good = true
+    fs.set_file_mode(mut f, mode) else |_| { good = false }
+    if good { fs.write(mut f, text) else |_| { good = false } }
+    if good { fs.sync(mut f) else |_| { good = false } }
+    fs.close(take f) else |_| { good = false }
+    if good then SAVED else FAILED
+}
+
+fn replace(file: str, folder: str, name: str, value: str) -> int {
+    let beside = fs.join(folder, ".settings.new")
+    loop {
+        let old = look(file)
+        if old.why != SAVED { return old.why }
+        let text = lines.with(old.text, name, value)
+        if old.is_there && text == old.text { return SAME }
+        if text.len > LARGEST { return LARGE }
+        let why = lay(beside, text, old.mode)
+        if why != SAVED {
+            fs.remove(beside) else |_| {}
+            return why
+        }
+        let now = look(file)
+        if now.why != SAVED || now.is_there != old.is_there || now.text != old.text { continue }
+        var moved = SAVED
+        fs.move_file(beside, file) else |e| match e {
+            denied => { moved = DENIED },
+            _ => { moved = FAILED },
+        }
+        if moved != SAVED {
+            fs.remove(beside) else |_| {}
+            return moved
+        }
+        // The change holds already. This is for a loss of power.
+        fs.sync_dir(folder) else |_| {}
+        return SAVED
+    }
+}
+
+// Make this folder and those above it that are missing.
+fn make(folder: str) -> int {
+    if folder == "" || fs.is_dir(folder) { return SAVED }
+    let why = make(fs.parent(folder) else "")
+    if why != SAVED { return why }
+    fs.create_dir_mode(folder, OWN_FOLDER) else |e| match e {
+        exists => {},
+        denied => { return DENIED },
+        _ => { return FAILED },
+    }
+    SAVED
+}
+
+// The file to change: where a link leads. One that leads nowhere stays itself, and is refused like all that is no file.
+fn behind(path: str) -> str {
+    let info = fs.lstat(path) else |_| return copy path
+    if info.kind != 3 { return copy path }
+    fs.realpath(path) else copy path
+}
+
 /// Save one value in this file. Everything else in it stays as it is.
 pub fn save(path: str, name: str, value: str) -> int {
-    FAILED
+    let file = behind(path)
+    let folder = fs.parent(file) else "."
+    let made = make(folder)
+    if made != SAVED { return made }
+    let lock = fs.join(folder, "settings.lock")
+    var held = fs.create_new_with_mode(lock, OWN_FILE) else |e| match e {
+        exists => fs.open(lock) else |_| { return DENIED },
+        denied => { return DENIED },
+        _ => { return FAILED },
+    }
+    var busy = false
+    fs.lock(mut held, fs.LOCK_EXCLUSIVE) else |e| match e {
+        busy => { busy = true },
+        // A disk without locks. Two that save in the same instant can lose one change there, and never the file.
+        _ => {},
+    }
+    let came = if busy then BUSY else replace(file, folder, name, value)
+    fs.close(take held) else |_| {}
+    came
 }
