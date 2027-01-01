@@ -1,0 +1,69 @@
+//! What is known of the settings after the desktop has said this and that.
+
+use start
+use state
+use store
+use words
+
+fn is(name: str, got: str, want: str) {
+    if got == want { print("PASS {name}") } else { print("FAIL {name} (got {got})") }
+}
+
+fn lines(s: state.State) -> str {
+    var all = "{s.wrong}:"
+    for i in 0..state.told(s) {
+        let (n, why) = state.line(s, i)
+        all = "{all} {n} {why};"
+    }
+    all
+}
+
+fn main() -> !int {
+    var s = state.begin()
+    is("state.waits", "{s.stage} {state.can_change(s)}", "{state.WAITS} false")
+    state.hear_file(mut s, "/home/ada/é".bytes())
+    state.hear_wrong(mut s, 3, "look is light or dark")
+    state.hear_wrong(mut s, 12, "nothing is known of é")
+    state.hear_taken(mut s, 0, 250, 60, false, 5)
+    is("state.here", "{s.look} {s.delay} {s.interval} {state.can_change(s)}", "0 250 60 true")
+    is("state.file", str_from_utf8(s.file) else "?", "/home/ada/é")
+    is("state.lines", lines(s), "5: 3 look is light or dark; 12 nothing is known of é;")
+    // Another reading tells all lines again, and what was mended is gone.
+    state.hear_wrong(mut s, 1, "a")
+    state.hear_taken(mut s, 1, 400, 30, true, 1)
+    is("state.lines.again", lines(s), "1: 1 a;")
+    is("state.decided", "{s.is_decided}", "true")
+    state.hear_taken(mut s, 1, 400, 30, false, 0)
+    is("state.lines.gone", lines(s), "0:")
+    is(
+        "state.place",
+        "{state.place(state.delays(), 400)} {state.place(state.intervals(), 20)}",
+        "1 2",
+    )
+    is("state.place.none", "{state.place(state.delays(), 330)}", "-1")
+    is("words.odd", "{words.odd(-1, 330)}|{words.odd(1, 400)}", "330 ms, set in the file|")
+    var silent = ""
+    for why in [store.BUSY, store.DENIED, store.NOT_TEXT, store.LARGE, store.ODD, store.FAILED] {
+        if words.came(why) == "" { silent = "{silent} {why}" }
+    }
+    is("words.each.failure", "{silent}{words.came(store.SAVED)}{words.came(state.QUIET)}", "")
+    is(
+        "words.lines",
+        "{words.wrong(1)} {words.line(0, "x")} {words.line(7, "y")} {words.more(6, 9)}{words.more(2, 2)}",
+        "1 line of the file is not used: The file is not used: x Line 7: y and 3 more",
+    )
+    s.stage = state.NONE
+    is(
+        "words.no.group",
+        "{state.can_change(s)} {words.stage(s)}",
+        "false This desktop does not let a program change its settings.",
+    )
+    let none = List[str]()
+    is(
+        "start.words",
+        "{start.read(none, 501)} {start.read(none, 0)} {start.read(["--help"], 0)} {start.read(["--version"], 501)} {start.read(["x"], 501)}",
+        "{start.WINDOW} {start.ROOT} {start.HELP} {start.VERSION} {start.WRONG}",
+    )
+    print("DONE state")
+    0
+}

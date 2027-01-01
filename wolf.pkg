@@ -3,5 +3,7 @@ pkg {
     version: "0.0.0",
     edition: "1",
 
-    capabilities: [fs],
+    // ffi comes with the library that draws; nothing here calls anything foreign. fs is for the settings' file, net for the display
+    // server's socket on this machine, and env says where that is.
+    capabilities: [env, ffi, fs, net],
 }

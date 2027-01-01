@@ -1,0 +1,30 @@
+//! window: what one sees.
+
+use std.fs
+use timber.page
+use timber.theme
+use timber.ui
+
+/// Open the window and stay until it is closed. Answers the status to end with.
+#[allow(w0314)]
+pub fn run_window(fonts: str) -> int {
+    let wish = ui.Wish { name: "settings", title: "Settings", wide: 640, high: 420, dark: true }
+    var u = ui.open_with(wish, fonts) else |e| {
+        var err = fs.stderr()
+        fs.write(mut err, "no window: {e}\n") else |_| {}
+        return 1
+    }
+    loop {
+        ui.wait(mut u)
+        region turn {
+            loop {
+                let e = ui.next(mut u)
+                if e.kind == ui.NOTHING { break }
+                if e.kind == ui.CLOSE || e.kind == ui.OVER { return 0 }
+            }
+            var v = page.page(theme.SHEET)
+            let _wrong = ui.show(mut u, mut v)
+        }
+    }
+    0
+}

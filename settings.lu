@@ -1,0 +1,35 @@
+//! settings: the program to start. It reads its words and opens the window.
+
+use start
+use std.env
+use std.fs
+use timber.theme
+use window
+
+const VERSION: str = "0.0.0"
+
+fn complain(text: str) {
+    var err = fs.stderr()
+    fs.write(mut err, "settings: {text}\n") else |_| {}
+}
+
+fn main() -> int {
+    let what = start.read(env.args(), env.euid() else -1)
+    if what == start.HELP {
+        print(start.USAGE)
+        return 0
+    }
+    if what == start.VERSION {
+        print("settings {VERSION}")
+        return 0
+    }
+    if what == start.WRONG {
+        complain("these words mean nothing here\n{start.USAGE}")
+        return 2
+    }
+    if what == start.ROOT {
+        complain("root has no desktop of its own: start it as the person whose settings they are")
+        return 1
+    }
+    window.run_window(theme.FONTS)
+}

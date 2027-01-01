@@ -9,12 +9,15 @@ Every family under tests/ is one program, built in a directory of its own.
     checked   the compiler's checked machine
     lupin     the interpreter
 
-`lines` prints its rows itself, on every engine. `store` is a program that saves one value, and its rows are written here: what
+`lines` and `state` print their rows themselves, on every engine. `store` is a program that saves one value, and its rows are written here: what
 stands on the disk afterwards, also when the system refuses a call, the program is killed before one, or another program writes in
-between. tests/faults/ does that.
+between. tests/faults/ does that. `window` is the real program, in a session of the real display server without a screen: its rows are in
+tests/window/rows.py, and tools/build-server makes the server.
 """
 import argparse
 import collections
+import concurrent.futures
+import importlib.util
 import json
 import os
 import re
@@ -29,10 +32,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / ".wolf-bin" / "bin"
 WORK = ROOT / ".work" / "rows"
-MODULES = ("lines", "store")
+MODULES = ("lines", "start", "state", "store", "words")
 ENGINES = ("native", "checked", "lupin")
-FAMILIES = {"lines": ENGINES, "store": ("native",)}
-SECONDS = 300
+FAMILIES = {"lines": ENGINES, "state": ENGINES, "store": ("native",), "window": ("native",)}
+SECONDS = 600
+sys.dont_write_bytecode = True
 SAVED, SAME, BUSY, DENIED, NOT_TEXT, LARGE, ODD, FAILED = range(8)
 # What the desktop's server reads at most.
 LARGEST = 1048576
@@ -58,7 +62,8 @@ def stage(family):
     shutil.rmtree(home, ignore_errors=True)
     home.mkdir(parents=True)
     for path in (ROOT / "tests" / family).iterdir():
-        shutil.copy(path, home / path.name)
+        if path.is_file():
+            shutil.copy(path, home / path.name)
     for name in MODULES:
         (home / name).symlink_to(ROOT / name)
     return home
@@ -329,13 +334,50 @@ STORE = [("save.whole", whole), ("save.synced", synced), ("save.full-disk", full
          ("save.out", out), ("save.out.of.nothing", out_of_nothing)]
 
 
-def store(home, failures, quiet):
-    if os.geteuid() == 0:
-        raise SystemExit("FAIL the rows of the disk mean nothing as root, who may do everything")
+def library(home):
     got = run(["cc", "-Wall", "-Werror", "-Wno-unused-variable", "-shared", "-fPIC", "-o", home / "faults.so", ROOT / "tests" / "faults" / "faults.c",
                *([] if sys.platform == "darwin" else ["-ldl"])], home)
     if got.returncode:
         raise SystemExit(f"FAIL tests/faults: {(got.stdout + got.stderr)[-3000:]}")
+
+
+def window(home, failures, quiet, only):
+    """The real program in a session of the real server: tests/window/rows.py."""
+    for name in ("horizon-headless", "horizon-steady"):
+        if not (ROOT / ".work" / "server" / name).exists():
+            raise SystemExit("FAIL there is no display server for the rows: run tools/build-server")
+    got = run([sys.executable, "-I", ROOT / "tools" / "build"], ROOT)
+    if got.returncode:
+        raise SystemExit(got.stdout + got.stderr)
+    library(home)
+    spec = importlib.util.spec_from_file_location("window_rows", ROOT / "tests" / "window" / "rows.py")
+    live = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(live)
+    rows = [(n, r) for n, r in live.ROWS if not only or n in only]
+
+    def play(one):
+        at = live.Home(ROOT)
+        try:
+            one[1](at)
+        except (live.Wrong, OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
+            return str(e)[:600] or repr(e)
+        finally:
+            at.gone()
+
+    # Each has a home and a server of its own, and mostly waits.
+    with concurrent.futures.ThreadPoolExecutor(4) as side_by_side:
+        for (name, _), wrong in zip(rows, side_by_side.map(play, rows)):
+            if wrong:
+                failures.append(f"native window: {name} (got {wrong})")
+            elif not quiet:
+                print("PASS", name, flush=True)
+    return len(rows)
+
+
+def store(home, failures, quiet):
+    if os.geteuid() == 0:
+        raise SystemExit("FAIL the rows of the disk mean nothing as root, who may do everything")
+    library(home)
     for name, row in STORE:
         try:
             row(Disk(home, name))
@@ -351,11 +393,15 @@ def main():
     p.add_argument("--engine", action="append", choices=ENGINES)
     p.add_argument("--family", action="append", choices=FAMILIES)
     p.add_argument("--quiet", action="store_true")
+    p.add_argument("--row", action="append", help="of the window: only this one")
     a = p.parse_args()
     failures, count = [], 0
     for family in a.family or FAMILIES:
         home = stage(family)
         engines = [e for e in a.engine or ENGINES if e in FAMILIES[family]]
+        if family == "window":
+            count += window(home, failures, a.quiet, a.row) if engines else 0
+            continue
         if "native" in engines:
             build(home)
         if family == "store":

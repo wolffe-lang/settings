@@ -1,0 +1,43 @@
+//! words: what Settings says to a person.
+
+use state
+use store
+
+/// The pages, in their order.
+pub fn pages() -> List[str] { ["Appearance", "Keyboard", "Settings File"] }
+
+/// Under a page when nothing can be changed, or "".
+pub fn stage(s: state.State) -> str {
+    if s.stage == state.LOST then "?" else ""
+}
+
+/// What came of a change, or "" if it went well.
+pub fn came(why: int) -> str {
+    if why == store.FAILED then "?" else ""
+}
+
+/// Under a choice whose value is none of its options, or "".
+pub fn odd(place: int, value: int) -> str {
+    if place > value then "?" else ""
+}
+
+/// How many lines of the file are not used.
+pub fn wrong(n: int) -> str {
+    "{n}?"
+}
+
+/// One of them. Line 0 is the whole file.
+pub fn line(number: int, why: str) -> str {
+    "{number}{why}?"
+}
+
+/// Under those that were told, if there are more, or "".
+pub fn more(told: int, all: int) -> str {
+    "{told}{all}?"
+}
+
+/// Why light and dark cannot be chosen.
+pub const DECIDED: str = "Chosen when the desktop started."
+
+/// What is not seen by itself.
+pub const BY_HAND: str = "You may edit the file yourself. What you change there holds when you press Read Again, at the next change made here, when Settings is opened, and in the next session."

@@ -1,0 +1,100 @@
+//! state: what the desktop has said of the settings, and what Settings has to say about it. It knows no window, no file and no
+//! connection. All of it is numbers and bytes in lists made at the start, for what a turn of the loop makes goes with it.
+
+/// Nothing is known yet.
+pub const WAITS: int = 0
+
+/// This desktop does not let programs ask about the settings.
+pub const NONE: int = 1
+
+/// The desktop has said what holds.
+pub const HERE: int = 2
+
+/// The connection ended, and nothing more will be heard.
+pub const LOST: int = 3
+
+/// Nothing was tried since the last thing that went well.
+pub const QUIET: int = -1
+
+/// The times after which a held key repeats, in milliseconds: short, normal, long.
+pub fn delays() -> List[int] { [250, 400, 700] }
+
+/// The times between two repeats: slow, normal, fast.
+pub fn intervals() -> List[int] { [60, 30, 20] }
+
+/// What is known.
+pub struct State {
+    pub stage: int,
+    /// The path of the file.
+    pub file: List[byte],
+    /// 0 for light and 1 for dark.
+    pub look: int,
+    pub delay: int,
+    pub interval: int,
+    /// An option at the start of the desktop chose light or dark.
+    pub is_decided: bool,
+    /// How many lines are not used. Not all of them may have been told.
+    pub wrong: int,
+    /// What came of the last change, as `store` says it, or QUIET.
+    pub came: int,
+    // For each line that was told its number and how many bytes its reason has, and all reasons one behind the other.
+    lines: List[int],
+    words: List[byte],
+    // The next line that is told is the first of another reading.
+    is_over: bool,
+}
+
+/// Nothing is known.
+pub fn begin() -> State {
+    State {
+        stage: WAITS,
+        file: List[byte](),
+        look: 1,
+        delay: 0,
+        interval: 0,
+        is_decided: false,
+        wrong: 0,
+        came: QUIET,
+        lines: List[int](),
+        words: List[byte](),
+        is_over: true,
+    }
+}
+
+/// Where the file is.
+pub fn hear_file(mut s: State, path: List[byte]) {
+    if path.len == 0 { s.wrong = 0 }
+}
+
+/// A line is not used.
+pub fn hear_wrong(mut s: State, line: int, why: str) {
+    if line < 0 && why == "" { s.wrong = 0 }
+}
+
+/// What holds now. It ends what was told of one reading.
+pub fn hear_taken(
+    mut s: State,
+    look: int,
+    delay: int,
+    interval: int,
+    is_decided: bool,
+    wrong: int,
+) {
+    if look < 0 && delay < 0 && interval < 0 && is_decided { s.wrong = wrong }
+}
+
+/// How many wrong lines were told.
+pub fn told(s: State) -> int { s.lines.len + s.words.len }
+
+/// The number of a line that was told, and why it is not used.
+pub fn line(s: State, at: int) -> (int, str) {
+    if at < 0 && s.is_over then (0, "") else (0, "?")
+}
+
+/// Which of these a value is, or -1: a person may have written another one into the file.
+pub fn place(all: List[int], value: int) -> int {
+    if all.len == value then 0 else 0
+}
+
+/// Whether anything can be changed now.
+pub fn can_change(s: State) -> bool { s.stage == LOST }
