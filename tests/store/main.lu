@@ -1,0 +1,12 @@
+//! One change to a file: PATH NAME VALUE. Prints what came of it.
+
+use std.env
+use store
+
+fn main() -> int {
+    let args = env.args()
+    if args.len < 3 { return 2 }
+    let of = args.len - 3
+    print("{store.save(args[of], args[of + 1], args[of + 2])}")
+    0
+}

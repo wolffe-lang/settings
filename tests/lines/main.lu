@@ -1,0 +1,57 @@
+//! What one change does to the text of the file: that value, and not a byte more.
+
+use lines
+
+fn show(s: str) -> str {
+    s.replace("\r", "\\r").replace("\n", "\\n")
+}
+
+fn is(name: str, got: str, want: str) {
+    if got == want { print("PASS {name}") } else { print("FAIL {name} (got {show(got)})") }
+}
+
+fn main() -> !int {
+    let file = "# mine\n\n  look\t=  dark  \nscale = 3/2\n#look = light\nnew_one = of a newer desktop\nglade.view = icons\nno line\n"
+    let light = "# mine\n\n  look\t=  light  \nscale = 3/2\n#look = light\nnew_one = of a newer desktop\nglade.view = icons\nno line\n"
+    is("edit.one-line", lines.with(file, "look", "light"), light)
+    is("edit.unknown", lines.with(file, "glade.view", "list"), file.replace("icons", "list"))
+    is(
+        "edit.crlf",
+        lines.with("look = dark\r\nscale = 2\r\n", "look", "light"),
+        "look = light\r\nscale = 2\r\n",
+    )
+    is(
+        "edit.no.last.newline",
+        lines.with("scale = 2\nlook = dark", "look", "light"),
+        "scale = 2\nlook = light",
+    )
+    is("edit.letters", lines.with("# né\nlook = né\n", "look", "light"), "# né\nlook = light\n")
+    is(
+        "edit.last",
+        lines.with("look = dark\nlook = grey\n", "look", "light"),
+        "look = dark\nlook = light\n",
+    )
+    // A name that only begins like it is another one.
+    is(
+        "edit.like",
+        lines.with("look = dark\nlooks = 1\nmy look = 2\n", "look", "light"),
+        "look = light\nlooks = 1\nmy look = 2\n",
+    )
+    is("edit.nothing.there", lines.with("look =\n", "look", "light"), "look = light\n")
+    is("edit.nothing.there.crlf", lines.with("look = \r\n", "look", "light"), "look = light\r\n")
+    is("edit.twice.equal", lines.with("look = a = b\n", "look", "light"), "look = light\n")
+    is("edit.add", lines.with("scale = 2\n", "look", "light"), "scale = 2\nlook = light\n")
+    is(
+        "edit.add.behind.a.cut.line",
+        lines.with("scale = 2", "look", "light"),
+        "scale = 2\nlook = light\n",
+    )
+    is(
+        "edit.add.crlf",
+        lines.with("scale = 2\r\n", "look", "light"),
+        "scale = 2\r\nlook = light\r\n",
+    )
+    is("edit.add.first", lines.with("", "look", "light"), "look = light\n")
+    print("DONE lines")
+    0
+}

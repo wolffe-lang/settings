@@ -1,0 +1,30 @@
+//! store: the settings' file on the disk. It is never there by halves, and what somebody else wrote into it stays.
+
+/// The value stands in the file now.
+pub const SAVED: int = 0
+
+/// It stood there already, and nothing was written.
+pub const SAME: int = 1
+
+/// Another window is saving at this moment.
+pub const BUSY: int = 2
+
+/// The file, or its folder, may not be changed.
+pub const DENIED: int = 3
+
+/// The file is not UTF-8.
+pub const NOT_TEXT: int = 4
+
+/// The file is larger than the desktop reads, or would become so.
+pub const LARGE: int = 5
+
+/// What has the name is not an ordinary file, or a link that leads nowhere.
+pub const ODD: int = 6
+
+/// The system could not do it. The file is as it was.
+pub const FAILED: int = 7
+
+/// Save one value in this file. Everything else in it stays as it is.
+pub fn save(path: str, name: str, value: str) -> int {
+    FAILED
+}

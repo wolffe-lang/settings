@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Run the rows and compare the engines.
+
+    python3 -I tools/check-rows [--engine native|checked|lupin]... [--family NAME]... [--quiet]
+
+Every family under tests/ is one program, built in a directory of its own.
+
+    native    the release build
+    checked   the compiler's checked machine
+    lupin     the interpreter
+
+`lines` prints its rows itself, on every engine. `store` is a program that saves one value, and its rows are written here: what
+stands on the disk afterwards, also when the system refuses a call, the program is killed before one, or another program writes in
+between. tests/faults/ does that.
+"""
+import argparse
+import collections
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / ".wolf-bin" / "bin"
+WORK = ROOT / ".work" / "rows"
+MODULES = ("lines", "store")
+ENGINES = ("native", "checked", "lupin")
+FAMILIES = {"lines": ENGINES, "store": ("native",)}
+SECONDS = 300
+SAVED, SAME, BUSY, DENIED, NOT_TEXT, LARGE, ODD, FAILED = range(8)
+# What the desktop's server reads at most.
+LARGEST = 1048576
+
+
+def tool(name):
+    # Resolved, since wolf looks for its runtime beside the path it was started by.
+    return (BIN / name).resolve()
+
+
+def run(args, cwd):
+    # Every engine uses the standard library that came with the pinned compiler.
+    std = str(tool("wolf").parent / "std")
+    try:
+        return subprocess.run([str(a) for a in args], cwd=cwd, env={**os.environ, "WOLF_STD": std, "LUPIN_STD": std}, capture_output=True,
+                              text=True, errors="replace", timeout=SECONDS)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"FAIL {args[0]} took more than {SECONDS} s in {cwd}")
+
+
+def stage(family):
+    home = WORK / family
+    shutil.rmtree(home, ignore_errors=True)
+    home.mkdir(parents=True)
+    for path in (ROOT / "tests" / family).iterdir():
+        shutil.copy(path, home / path.name)
+    for name in MODULES:
+        (home / name).symlink_to(ROOT / name)
+    return home
+
+
+def build(home):
+    got = run([tool("wolf"), "build", "--release", "--deny-warnings", "--error-limit=0", "main.lu", "-o", "main.bin"], home)
+    if got.returncode:
+        print((got.stdout + got.stderr)[-6000:])
+        raise SystemExit(f"FAIL {home.name}: it does not build")
+
+
+def observe(engine, home):
+    """(what it printed, how it ended)"""
+    if engine == "checked":
+        got = run([tool("wolf"), "conform-run", "main.lu", "--json", "--checked"], home)
+        lines = [x for x in got.stdout.splitlines() if x.startswith("{")]
+        if not lines:
+            return "", "no record: " + got.stderr[-600:]
+        record = json.loads(lines[-1])
+        return record.get("stdout_inline") or "", re.sub(r"(\w+)\((.*)\)", r"\1 \2", record["verdict"])
+    got = run([tool("lupin"), "run", "main.lu"] if engine == "lupin" else ["./main.bin"], home)
+    return got.stdout, f"exit {got.returncode}" + (" " + got.stderr[-600:] if got.returncode else "")
+
+
+def judge(label, out, end, wanted, failures):
+    seen = collections.Counter()
+    for line in out.splitlines():
+        if line.startswith("PASS "):
+            seen[line[5:]] += 1
+        elif line.startswith("FAIL "):
+            seen[line[5:].split(" (got ")[0]] += 1
+            failures.append(f"{label}: {line[5:]}")
+    for name in wanted:
+        if seen[name] != 1:
+            failures.append(f"{label}: {name} was printed {seen[name]} times")
+    for name in sorted(set(seen) - set(wanted)):
+        failures.append(f"{label}: {name} is not a row")
+    if not any(x.startswith("DONE ") for x in out.splitlines()) or end != "exit 0":
+        failures.append(f"{label}: did not finish, {end}")
+
+
+class Wrong(Exception):
+    pass
+
+
+def is_(got, want):
+    if got != want:
+        raise Wrong(f"{got!r}, not {want!r}")
+
+
+class Disk:
+    """A home with a settings' file in it, for one row."""
+
+    def __init__(self, home, name):
+        self.program, self.library = home / "main.bin", home / "faults.so"
+        self.home = home / "disk" / name
+        self.home.mkdir(parents=True)
+        self.folder = self.home / ".config" / "aurora"
+        self.file = self.folder / "settings"
+
+    def write(self, text, mode=0o644):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.file.write_bytes(text if isinstance(text, bytes) else text.encode())
+        self.file.chmod(mode)
+
+    def text(self):
+        return self.file.read_bytes().decode()
+
+    def start(self, name="look", value="light", fault=None, meanwhile=None, umask=0o022, count=None):
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home)}
+        if fault or count:
+            env |= {"LD_PRELOAD": str(self.library), "DYLD_INSERT_LIBRARIES": str(self.library)}
+        for key, said in (("SETTINGS_FAULT", fault), ("SETTINGS_RUN", meanwhile), ("SETTINGS_COUNT", count)):
+            if said:
+                env[key] = str(said)
+        return subprocess.Popen([self.program, self.file, name, value], env=env, cwd=self.home, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, umask=umask)
+
+    def end(self, p):
+        """What the program said came of it, or the signal it ended by."""
+        try:
+            out, err = p.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            raise Wrong("it did not end in 30 s")
+        if p.returncode:
+            return p.returncode if p.returncode < 0 else f"exit {p.returncode}: {err[-300:]}"
+        return int(out)
+
+    def save(self, *args, **more):
+        return self.end(self.start(*args, **more))
+
+    def calls(self, *args, **more):
+        """The same with the names of the calls that change the disk, in their order."""
+        count = self.home / "calls"
+        count.write_text("")
+        return self.save(*args, count=count, **more), count.read_text().split()
+
+    def beside(self):
+        """What else lies there. The lock stays for good."""
+        return sorted(x.name for x in self.folder.iterdir() if x.name not in ("settings", "settings.lock"))
+
+
+OLD, NEW = "# mine\nlook = dark\nscale = 2\n", "# mine\nlook = light\nscale = 2\n"
+
+
+def whole(d):
+    """Killed before any of its calls, it leaves the old file or the new one, and the next one saves."""
+    d.write(OLD)
+    came, calls = d.calls()
+    is_((came, d.text()), (SAVED, NEW))
+    both = set()
+    for n in range(1, len(calls) + 1):
+        d.write(OLD)
+        is_(d.save(fault=f"any {n} kill"), -signal.SIGKILL)
+        left = d.text()
+        if left not in (OLD, NEW):
+            raise Wrong(f"killed before call {n}, {calls[n - 1]}: {left!r}")
+        both.add(left)
+        is_((d.save("scale", "3"), d.text()), (SAVED, left.replace("scale = 2", "scale = 3")))
+        is_(d.beside(), [])
+    is_(both, {OLD, NEW})
+
+
+def synced(d):
+    """The bytes are on the disk before they get the name, and then the name is."""
+    d.write(OLD)
+    came, calls = d.calls()
+    is_((came, [c for c in calls if c in ("write", "fsync", "rename")]), (SAVED, ["write", "fsync", "rename", "fsync"]))
+
+
+def full_disk(d):
+    """A system that refuses a call changes nothing and leaves nothing."""
+    for fault in ("write 1 28", "fsync 1 5", "fchmod 1 5", "rename 1 28", "rename 1 5"):
+        d.write(OLD)
+        is_((fault, d.save(fault=fault), d.text(), d.beside()), (fault, FAILED, OLD, []))
+    # A write that takes a part is no refusal.
+    d.write(OLD)
+    is_((d.save(fault="write 1 short 3"), d.text()), (SAVED, NEW))
+
+
+def link(d):
+    """A link stays one, and what it leads to is changed where it lies."""
+    d.write(OLD)
+    kept = d.home / "kept"
+    kept.mkdir()
+    d.file.rename(kept / "mine")
+    d.file.symlink_to("../../kept/mine")
+    is_((d.save(), d.file.is_symlink(), (kept / "mine").read_text()), (SAVED, True, NEW))
+    is_(sorted(x.name for x in kept.iterdir() if not x.name.endswith(".lock")), ["mine"])
+
+
+def link_to_nothing(d):
+    d.write("")
+    d.file.unlink()
+    d.file.symlink_to("nothing")
+    is_((d.save(), d.file.is_symlink(), d.beside()), (ODD, True, []))
+
+
+def mode(d):
+    for umask in (0, 0o077):
+        for bits in (0o640, 0o600, 0o664):
+            d.write(OLD, bits)
+            is_((d.save(umask=umask), stat.S_IMODE(d.file.stat().st_mode)), (SAVED, bits))
+        d.file.unlink()
+        is_((d.save(umask=umask), stat.S_IMODE(d.file.stat().st_mode)), (SAVED, 0o600))
+
+
+def read_only(d):
+    """Who took the right to write away means it, though a rename would not ask."""
+    d.write(OLD, 0o444)
+    is_((d.save(), d.text(), d.beside()), (DENIED, OLD, []))
+    d.file.chmod(0o644)
+    d.folder.chmod(0o555)
+    try:
+        is_((d.save(), d.text()), (DENIED, OLD))
+    finally:
+        d.folder.chmod(0o755)
+
+
+def raced(d):
+    """What another program saves while this one does is not lost: written into the file, or put in its place."""
+    for how in ("echo 'theme = mine.conf' >> settings", "cat settings > other; echo 'theme = mine.conf' >> other; mv other settings"):
+        d.write(OLD)
+        is_((d.save(fault="fsync 1 run", meanwhile=f"cd '{d.folder}' && {how}"), d.text(), d.beside()), (SAVED, NEW + "theme = mine.conf\n", []))
+    d.file.unlink()
+    is_((d.save(fault="fsync 1 run", meanwhile=f"echo 'scale = 2' > '{d.file}'"), d.text()), (SAVED, "scale = 2\nlook = light\n"))
+
+
+def rename_instant(d):
+    """A limit: what is saved between the last look and the rename is lost. The file is whole all the same."""
+    d.write(OLD)
+    is_((d.save(fault="rename 1 run", meanwhile=f"echo 'theme = mine.conf' >> '{d.file}'"), d.text()), (SAVED, NEW))
+
+
+def silent_disk(d):
+    """A limit: whoever saves stands still as long as the disk does, and then it is saved."""
+    d.write(OLD)
+    began = time.monotonic()
+    came = d.save(fault="fsync 1 slow 1000")
+    is_((came, d.text(), time.monotonic() - began >= 1), (SAVED, NEW, True))
+
+
+def two(d):
+    """Two at once: the second is told so, and when it tries again both changes are there."""
+    d.write(OLD)
+    mark = d.home / "mark"
+    first = d.start(fault="fsync 1 run", meanwhile=f"touch '{mark}'; sleep 2")
+    end = time.monotonic() + 20
+    while not mark.exists() and first.poll() is None and time.monotonic() < end:
+        time.sleep(0.02)
+    second = d.save("scale", "3")
+    is_((second, d.end(first), d.save("scale", "3"), d.text()), (BUSY, SAVED, SAVED, NEW.replace("scale = 2", "scale = 3")))
+
+
+def bad(d):
+    """What the desktop does not read is not written to either."""
+    for text, want in ((b"look = dark\n# n\xe9\n", NOT_TEXT), (b"#" * (LARGEST + 1), LARGE), (b"#" * LARGEST, LARGE)):
+        d.write(text)
+        is_((d.save(), d.file.read_bytes() == text, d.beside()), (want, True, []))
+    d.file.unlink()
+    os.mkfifo(d.file)
+    is_((d.save(), stat.S_ISFIFO(d.file.stat().st_mode)), (ODD, True))
+    d.file.unlink()
+    d.file.mkdir()
+    is_((d.save(), d.file.is_dir()), (ODD, True))
+
+
+def new(d):
+    """Without the folders they are made, and nobody else may look into them."""
+    is_((d.save(umask=0), d.text()), (SAVED, "look = light\n"))
+    is_([stat.S_IMODE(x.stat().st_mode) for x in (d.folder, d.folder.parent)], [0o700, 0o700])
+
+
+def same(d):
+    """What stands there is not written again."""
+    d.write(OLD)
+    before = d.file.stat()
+    came, calls = d.calls(value="dark")
+    after = d.file.stat()
+    is_((came, [c for c in calls if c != "create"]), (SAME, []))
+    is_((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+
+
+STORE = [("save.whole", whole), ("save.synced", synced), ("save.full-disk", full_disk), ("save.link", link), ("save.link.to.nothing", link_to_nothing),
+         ("save.mode", mode), ("save.read-only", read_only), ("save.raced", raced), ("limit.rename-instant", rename_instant),
+         ("limit.silent-disk.save", silent_disk), ("save.two", two), ("save.bad", bad), ("save.new", new), ("save.same", same)]
+
+
+def store(home, failures, quiet):
+    if os.geteuid() == 0:
+        raise SystemExit("FAIL the rows of the disk mean nothing as root, who may do everything")
+    got = run(["cc", "-Wall", "-Werror", "-Wno-unused-variable", "-shared", "-fPIC", "-o", home / "faults.so", ROOT / "tests" / "faults" / "faults.c",
+               *([] if sys.platform == "darwin" else ["-ldl"])], home)
+    if got.returncode:
+        raise SystemExit(f"FAIL tests/faults: {(got.stdout + got.stderr)[-3000:]}")
+    for name, row in STORE:
+        try:
+            row(Disk(home, name))
+        except (Wrong, OSError, ValueError) as e:
+            failures.append(f"native store: {name} (got {str(e)[:600]})")
+        else:
+            if not quiet:
+                print("PASS", name)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--engine", action="append", choices=ENGINES)
+    p.add_argument("--family", action="append", choices=FAMILIES)
+    p.add_argument("--quiet", action="store_true")
+    a = p.parse_args()
+    failures, count = [], 0
+    for family in a.family or FAMILIES:
+        home = stage(family)
+        engines = [e for e in a.engine or ENGINES if e in FAMILIES[family]]
+        if "native" in engines:
+            build(home)
+        if family == "store":
+            if engines:
+                store(home, failures, a.quiet)
+                count += len(STORE)
+            continue
+        wanted = re.findall(r'^ *is\(\s*"([^"]+)"', (ROOT / "tests" / family / "main.lu").read_text(), re.M)
+        for engine in engines:
+            out, end = observe(engine, home)
+            if not a.quiet:
+                print("\n".join(f"{x}  [{engine}]" for x in out.splitlines() if x.startswith("PASS ")))
+            judge(f"{engine} {family}", out, end, wanted, failures)
+            count += len(wanted)
+    for f in failures:
+        print("FAIL", f)
+    print("RED" if failures or not count else "GREEN", f"rows: {count}, failures: {len(failures)}")
+    return 1 if failures or not count else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

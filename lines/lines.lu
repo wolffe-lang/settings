@@ -1,0 +1,10 @@
+//! lines: one value changed in the text of the settings' file, and nothing else of it.
+//!
+//! The file is a line of `name = value` for each setting. What is empty or begins with `#` is nothing, and of two lines with one
+//! name the later counts. The desktop's server reads it so, and what it would pass over stays here as it stands.
+
+/// The text with this value for this name. It goes into the last line that has the name, or into a new one at the end.
+#[allow(w0314)]
+pub fn with(text: str, name: str, value: str) -> str {
+    copy text
+}
