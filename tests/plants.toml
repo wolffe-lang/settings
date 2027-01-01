@@ -27,7 +27,7 @@ name = "know a name by its beginning"
 file = "lines/lines.lu"
 edits = [[".trim() == name then", ".trim().starts_with(name) then"]]
 family = "lines"
-red = ["edit.like"]
+red = ["edit.like", "edit.two.points", "edit.out.two.points", "edit.out.like"]
 
 [[plant]]
 name = "add to a last line without an end"
@@ -146,6 +146,34 @@ red = ["save.new"]
 [[plant]]
 name = "write what stands there already"
 file = "store/store.lu"
-edits = [["if old.is_there && text == old.text { return SAME }", "if old.is_there && text == old.text && name == \"\" { return SAME }"]]
+edits = [["if (old.is_there || is_out) && text == old.text { return SAME }", "if (old.is_there || is_out) && text == old.text && name == \"\" { return SAME }"]]
 family = "store"
-red = ["save.same"]
+red = ["save.same", "save.out"]
+
+[[plant]]
+name = "take only the first of two lines out"
+file = "lines/lines.lu"
+edits = [["        if after(line, name) >= 0 {\n            left", "        if from == 0 && after(line, name) >= 0 {\n            left"]]
+family = "lines"
+red = ["edit.out.all"]
+
+[[plant]]
+name = "leave an empty line where one was taken out"
+file = "lines/lines.lu"
+edits = [["            from = next\n", "            from = next - 1\n"]]
+family = "lines"
+red = ["edit.out", "edit.out.all", "edit.out.last", "edit.out.crlf", "edit.out.like", "edit.out.two.points"]
+
+[[plant]]
+name = "know only names with one point"
+file = "lines/lines.lu"
+edits = [["if line[0..equals].trim() == name then", "if line[0..equals].trim() == name && name.split(\".\").len < 3 then"]]
+family = "lines"
+red = ["edit.two.points", "edit.out.two.points"]
+
+[[plant]]
+name = "make a folder to take nothing out of it"
+file = "store/store.lu"
+edits = [["        not_found => { return SAME },\n", "        not_found => {},\n"]]
+family = "store"
+red = ["save.out.of.nothing"]
