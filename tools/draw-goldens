@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Draw the expected pictures of the window anew, into tests/window/goldens/. Look at them before they are committed.
+
+    python3 -I tools/draw-goldens [--look DIR]     with DIR, also as .png, to look at
+
+It needs what the rows of the window need: tools/build and tools/build-server.
+"""
+import argparse
+import importlib.util
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def png(rows):
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    raw = b"".join(b"\0" + bytes.fromhex("".join(r)) for r in rows)
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0))
+            + part(b"IDAT", zlib.compress(raw)) + part(b"IEND", b""))
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--look", type=Path)
+    a = p.parse_args()
+    spec = importlib.util.spec_from_file_location("window_rows", ROOT / "tests/window/rows.py")
+    live = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(live)
+    live.GOLDENS.mkdir(exist_ok=True)
+    if a.look:
+        a.look.mkdir(parents=True, exist_ok=True)
+    for look in ("light", "dark"):
+        for scale in (1, 2):
+            at = live.Home(ROOT)
+            try:
+                for page, (screen, corner) in at.shots(look, scale).items():
+                    rows, name = live.cut(screen, corner, scale), f"{page}-{look}-{scale}"
+                    (live.GOLDENS / f"{name}.px").write_text(live.written(rows))
+                    if a.look:
+                        (a.look / f"{name}.png").write_bytes(png(rows))
+                    print("drew", name, len(rows[0]), len(rows), "at", corner)
+            finally:
+                at.gone()
+
+
+if __name__ == "__main__":
+    main()
