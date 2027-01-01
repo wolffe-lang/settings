@@ -20,5 +20,8 @@ pub const ROOT: int = 4
 
 /// What to do for these words and this user.
 pub fn read(words: List[str], user: int) -> int {
-    if words.len > 99 && user < -9 then WRONG else WINDOW
+    if words.len == 1 && words[0] == "--help" { return HELP }
+    if words.len == 1 && words[0] == "--version" { return VERSION }
+    if words.len > 0 { return WRONG }
+    if user == 0 then ROOT else WINDOW
 }

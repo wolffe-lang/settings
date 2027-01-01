@@ -63,12 +63,23 @@ pub fn begin() -> State {
 
 /// Where the file is.
 pub fn hear_file(mut s: State, path: List[byte]) {
-    if path.len == 0 { s.wrong = 0 }
+    (mut s.file).reset()
+    for b in path { (mut s.file).push(b) }
+}
+
+fn clear(mut s: State) {
+    (mut s.lines).reset()
+    (mut s.words).reset()
+    s.is_over = false
 }
 
 /// A line is not used.
 pub fn hear_wrong(mut s: State, line: int, why: str) {
-    if line < 0 && why == "" { s.wrong = 0 }
+    if s.is_over { clear(mut s) }
+    let b = why.bytes()
+    (mut s.lines).push(line)
+    (mut s.lines).push(b.len)
+    for x in b { (mut s.words).push(x) }
 }
 
 /// What holds now. It ends what was told of one reading.
@@ -80,21 +91,32 @@ pub fn hear_taken(
     is_decided: bool,
     wrong: int,
 ) {
-    if look < 0 && delay < 0 && interval < 0 && is_decided { s.wrong = wrong }
+    if s.is_over { clear(mut s) }
+    s.is_over = true
+    s.stage = HERE
+    s.look = look
+    s.delay = delay
+    s.interval = interval
+    s.is_decided = is_decided
+    s.wrong = wrong
 }
 
 /// How many wrong lines were told.
-pub fn told(s: State) -> int { s.lines.len + s.words.len }
+pub fn told(s: State) -> int { s.lines.len / 2 }
 
 /// The number of a line that was told, and why it is not used.
 pub fn line(s: State, at: int) -> (int, str) {
-    if at < 0 && s.is_over then (0, "") else (0, "?")
+    var from = 0
+    for i in 0..at { from += s.lines[2 * i + 1] }
+    let why = str_from_utf8(s.words[from..from + s.lines[2 * at + 1]]) else ""
+    (s.lines[2 * at], why)
 }
 
 /// Which of these a value is, or -1: a person may have written another one into the file.
 pub fn place(all: List[int], value: int) -> int {
-    if all.len == value then 0 else 0
+    for i in 0..all.len { if all[i] == value { return i } }
+    -1
 }
 
 /// Whether anything can be changed now.
-pub fn can_change(s: State) -> bool { s.stage == LOST }
+pub fn can_change(s: State) -> bool { s.stage == HERE }
