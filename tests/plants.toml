@@ -394,3 +394,31 @@ file = "words/words.lu"
 edits = [["if s.stage == state.NONE {", "if s.stage == state.NONE + 9 {"]]
 family = "state"
 red = ["words.no.group"]
+
+[[plant]]
+name = "give the list of pages the ground of the page"
+file = "window/window.lu"
+edits = [["aside.ground = theme.STRIP", "aside.ground = theme.SHEET"]]
+family = "window"
+red = ["window.pictures"]
+
+[[plant]]
+name = "forget that PAX can put a file on the disk"
+file = "pins/pax-calls"
+edits = [["\n74 fsync\n", "\n"]]
+family = "static"
+red = ["static.calls.that.pax.answers"]
+
+[[plant]]
+name = "never give the new file its name in the program for PAX"
+file = "store/store.lu"
+edits = [["fs.move_file(beside, file)", "fs.remove(beside)"]]
+family = "static"
+red = ["static.changes.settings"]
+
+[[plant]]
+name = "be ended by a signal in the end"
+file = "settings.lu"
+edits = [["    window.run_window(theme.FONTS)\n", "    let status = window.run_window(theme.FONTS)\n    signal.raise(signal.terminate()) else |_| {}\n    status\n"], ["use std.fs\n", "use std.fs\nuse std.signal\n"]]
+family = "static"
+red = ["static.ends.by.itself", "static.changes.settings"]
