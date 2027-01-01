@@ -22,6 +22,10 @@ desktop's settings program or toolkit**, whatever its license, while working on 
 - `tests/faults/` is a small library, in C, that makes one chosen system call fail, wait or end the program there, or lets another program
   act at that moment. Nothing that is released contains it.
 
+PAX runs only static programs, and answers fewer system calls than Linux. `pins/pax-calls` lists those it answers, and the family `static` fails
+when the program makes another one. It runs on Linux x86-64 only. The pictures in `tests/window/goldens/` are drawn by `tools/draw-goldens`: look at
+them before you commit them.
+
 ## Style
 
 `wolf fmt` decides the layout. Commits are small, imperative and one line. Text here is public: plain words, no private names.
