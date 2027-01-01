@@ -13,12 +13,12 @@ name = "lose what stands before the line"
 file = "lines/lines.lu"
 edits = [['"{text[0..first]}{changed(', '"{changed(']]
 family = "lines"
-red = ["edit.one-line", "edit.unknown", "edit.no.last.newline", "edit.letters", "edit.last", "edit.like"]
+red = ["edit.one-line", "edit.unknown", "edit.no.last.newline", "edit.letters", "edit.last", "edit.two.points"]
 
 [[plant]]
 name = "change the first of two lines"
 file = "lines/lines.lu"
-edits = [["if after(line, name) >= 0 {", "if first < 0 && after(line, name) >= 0 {"]]
+edits = [["if after(line, name) >= 0 {\n            first", "if first < 0 && after(line, name) >= 0 {\n            first"]]
 family = "lines"
 red = ["edit.last"]
 
@@ -55,7 +55,7 @@ name = "write into the file itself"
 file = "store/store.lu"
 edits = [["fs.move_file(beside, file)", "fs.write_text(file, text)"]]
 family = "store"
-red = ["save.whole", "save.synced", "save.full-disk", "save.link", "save.mode", "save.raced"]
+red = ["save.whole", "save.synced", "save.full-disk", "save.link", "save.mode", "save.raced", "save.out"]
 
 [[plant]]
 name = "never give the new file its name"
@@ -63,7 +63,7 @@ file = "store/store.lu"
 edits = [["fs.move_file(beside, file)", "fs.remove(beside)"]]
 family = "store"
 red = ["save.whole", "save.synced", "save.full-disk", "save.link", "save.mode", "save.raced", "limit.rename-instant",
-       "limit.silent-disk.save", "save.two", "save.new"]
+       "limit.silent-disk.save", "save.two", "save.new", "save.out"]
 
 [[plant]]
 name = "stumble over what a killed program left"
@@ -77,14 +77,14 @@ name = "give the name before the bytes are on the disk"
 file = "store/store.lu"
 edits = [["    if good { fs.sync(mut f) else |_| { good = false } }\n", ""]]
 family = "store"
-red = ["save.synced", "save.full-disk", "save.raced"]
+red = ["save.synced", "save.full-disk", "save.raced", "save.out"]
 
 [[plant]]
 name = "leave the folder to a loss of power"
 file = "store/store.lu"
 edits = [["        fs.sync_dir(folder) else |_| {}\n", ""]]
 family = "store"
-red = ["save.synced", "save.whole"]
+red = ["save.synced", "save.whole", "save.out"]
 
 [[plant]]
 name = "believe a write that failed"
@@ -106,7 +106,7 @@ name = "make every file private"
 file = "store/store.lu"
 edits = [["lay(beside, text, old.mode)", "lay(beside, text, OWN_FILE)"]]
 family = "store"
-red = ["save.mode"]
+red = ["save.mode", "save.out"]
 
 [[plant]]
 name = "replace a file that may not be written"
@@ -162,7 +162,7 @@ name = "leave an empty line where one was taken out"
 file = "lines/lines.lu"
 edits = [["            from = next\n", "            from = next - 1\n"]]
 family = "lines"
-red = ["edit.out", "edit.out.all", "edit.out.last", "edit.out.crlf", "edit.out.like", "edit.out.two.points"]
+red = ["edit.out", "edit.out.all", "edit.out.crlf", "edit.out.like", "edit.out.two.points"]
 
 [[plant]]
 name = "know only names with one point"
@@ -177,3 +177,10 @@ file = "store/store.lu"
 edits = [["        not_found => { return SAME },\n", "        not_found => {},\n"]]
 family = "store"
 red = ["save.out.of.nothing"]
+
+[[plant]]
+name = "forget what stands behind the last line taken out"
+file = "lines/lines.lu"
+edits = [["    if from < text.len {", "    if from < 0 {"]]
+family = "lines"
+red = ["edit.out", "edit.out.crlf", "edit.out.none", "edit.out.two.points"]
