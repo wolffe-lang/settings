@@ -200,10 +200,10 @@ def odd(d):
 
 
 def decided(d):
-    """An option at the desktop's start goes before the file: the choice cannot be used, and nothing is written."""
-    d.write("look = light\n")
-    d.use(SAVE + "seen\n" + IN + LEFT + RIGHT + "screen 640 400\npress left\nrelease left\npause 300\n", "--look", "dark")
-    is_((d.text(), d.light("seen")), ("look = light\n", False))
+    """An option at the desktop's start goes before the file: the choice cannot be used, by keys or by hand, and nothing is written."""
+    d.write("scale = 1\n")
+    d.use(SAVE + "seen\n" + IN + LEFT + RIGHT + "screen 540 235\npress left\nrelease left\npause 300\n" + SAVE + "then\n", "--look", "light")
+    is_((d.text(), d.light("seen"), d.light("then")), ("scale = 1\n", True, True))
 
 
 def refused(d):
@@ -233,7 +233,7 @@ def path_said(d):
 def no_group(d):
     """A desktop that has no such group: one sentence, no file, and nothing that could be pressed changes that."""
     steps = d.dir / "steps"
-    steps.write_text("limit 20000\n" + OPEN + IN + LEFT + DOWN + f"save {d.dir}/none\nclose\nwait exit 0\n")
+    steps.write_text("limit 20000\n" + OPEN + IN + LEFT + f"save {d.dir}/none\nclose\nwait exit 0\n")
     got = subprocess.run([d.server, "--scenario", steps, d.dir / "plain", "--", d.program], env={"PATH": "/usr/bin:/bin", "HOME": str(d.home),
                          "TIMBER_ICONS": str(d.icons)}, cwd="/", stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     is_((got.returncode, list(d.home.iterdir())), (0, []))

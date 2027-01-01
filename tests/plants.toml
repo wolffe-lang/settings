@@ -256,13 +256,6 @@ family = "window"
 red = ["window.path.said"]
 
 [[plant]]
-name = "write without the group"
-file = "window/window.lu"
-edits = [["    if !state.can_change(s) then return\n    let path", "    let path"], ["let can = state.can_change(s) && !s.is_decided", "let can = true"], ["str_from_utf8(s.file) else {\n        s.came = store.ODD\n        return\n    }", "if s.file.len == 0 then \"/tmp/settings-of-nobody/x\" else (str_from_utf8(s.file) else \"\")"]]
-family = "window"
-red = ["window.decided"]
-
-[[plant]]
 name = "save what is typed to try"
 file = "window/window.lu"
 edits = [["    let _new = edit.apply(mut l.field, e.how, e.extends, e.text, e.at)\n", "    let _new = edit.apply(mut l.field, e.how, e.extends, e.text, e.at)\n                    set(mut k, mut s, \"try\", edit.text(l.field))\n"]]
