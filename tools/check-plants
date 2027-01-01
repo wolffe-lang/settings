@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Each planted fault in tests/plants.toml must turn its own rows red, and no others.
+
+    python3 -I tools/check-plants [--only WORDS]...     every fault, in a copy of the tree, on the native build
+    python3 -I tools/check-plants --into DIR NAME       a copy of the tree with this fault in it, to look at
+    python3 -I tools/check-plants --list                the names
+
+Every row must be named by at least one fault, or this fails: a row that nothing turns red proves nothing.
+"""
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+COPY = ROOT / ".work" / "plants" / "tree"
+# Rows of the text that need no fault of their own: each shows one more form of a line whose handling a named row holds.
+FORMS = {"edit.nothing.there", "edit.twice.equal", "edit.add", "edit.add.first"}
+
+
+def fresh(to):
+    shutil.rmtree(to, ignore_errors=True)
+    shutil.copytree(ROOT, to, symlinks=True, ignore=shutil.ignore_patterns(".git", ".work", ".wolf-bin"))
+    (to / ".wolf-bin").symlink_to(ROOT / ".wolf-bin")
+
+
+def spoil(plant, base):
+    path = base / plant["file"]
+    text = path.read_text()
+    for old, new in plant["edits"]:
+        if text.count(old) != 1:
+            raise SystemExit(f"FAIL {plant['name']}: {old!r} is there {text.count(old)} times")
+        text = text.replace(old, new)
+    path.write_text(text)
+
+
+def rows(family, tree):
+    got = subprocess.run([sys.executable, "-I", "tools/check-rows", "--quiet", "--engine", "native", "--family", family], cwd=tree,
+                         capture_output=True, text=True)
+    out = got.stdout + got.stderr
+    ended = re.search(r"^(GREEN|RED) rows", out, re.M) and "did not finish" not in out
+    return set(re.findall(r"^FAIL native \w+: (\S+) \(got ", out, re.M)), ended, out
+
+
+def named():
+    text = (ROOT / "tools" / "check-rows").read_text()
+    return {*re.findall(r'\("((?:save|limit)\.[^"]+)", \w+\)', text),
+            *re.findall(r'^ *is\(\s*"([^"]+)"', (ROOT / "tests" / "lines" / "main.lu").read_text(), re.M)}
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--only", action="append")
+    p.add_argument("--list", action="store_true")
+    p.add_argument("--into", nargs=2)
+    a = p.parse_args()
+    plants = tomllib.loads((ROOT / "tests" / "plants.toml").read_text())["plant"]
+    if a.list:
+        print("\n".join(x["name"] for x in plants))
+        return 0
+    if a.into:
+        fresh(Path(a.into[0]))
+        spoil(next(x for x in plants if x["name"] == a.into[1]), Path(a.into[0]))
+        return 0
+    caught = {r for x in plants for r in x["red"]}
+    bare, strange = named() - caught - FORMS, caught - named()
+    if bare or strange:
+        raise SystemExit(f"FAIL no fault for {sorted(bare)}; no such row {sorted(strange)}")
+    plants = [x for x in plants if not a.only or any(o in x["name"] for o in a.only)]
+    exact = 0
+    for family in sorted({x["family"] for x in plants}):
+        fresh(COPY)
+        red, ended, out = rows(family, COPY)
+        if red or not ended:
+            raise SystemExit(f"FAIL {family} is red without a fault: {sorted(red)}\n{out[-2000:]}")
+    for plant in plants:
+        fresh(COPY)
+        spoil(plant, COPY)
+        red, ended, out = rows(plant["family"], COPY)
+        if ended and red == set(plant["red"]):
+            exact += 1
+            print(f"PASS {plant['name']}: {', '.join(sorted(red))}", flush=True)
+        else:
+            why = f"red {sorted(red)}, not {sorted(plant['red'])}" if ended else "the run did not finish"
+            print(f"FAIL {plant['name']}: {why}\n    " + "\n    ".join(out.splitlines()[-8:])[:3000], flush=True)
+    print("GREEN" if plants and exact == len(plants) else "RED", f"plants: {exact} of {len(plants)} exact")
+    return 0 if plants and exact == len(plants) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

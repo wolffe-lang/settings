@@ -1,0 +1,151 @@
+# Planted faults. tools/check-plants puts each into a copy of the tree and demands that exactly the named rows fail.
+# A plant whose text is not there exactly once is itself a failure.
+
+[[plant]]
+name = "write the whole line anew"
+file = "lines/lines.lu"
+edits = [['"{line[0..from + at]}{value}{rest[at + old.len..]}"', '"{line[0..from - at + at]} {value}"']]
+family = "lines"
+red = ["edit.one-line", "edit.crlf"]
+
+[[plant]]
+name = "lose what stands before the line"
+file = "lines/lines.lu"
+edits = [['"{text[0..first]}{changed(', '"{changed(']]
+family = "lines"
+red = ["edit.one-line", "edit.unknown", "edit.no.last.newline", "edit.letters", "edit.last", "edit.like"]
+
+[[plant]]
+name = "change the first of two lines"
+file = "lines/lines.lu"
+edits = [["if after(line, name) >= 0 {", "if first < 0 && after(line, name) >= 0 {"]]
+family = "lines"
+red = ["edit.last"]
+
+[[plant]]
+name = "know a name by its beginning"
+file = "lines/lines.lu"
+edits = [[".trim() == name then", ".trim().starts_with(name) then"]]
+family = "lines"
+red = ["edit.like"]
+
+[[plant]]
+name = "add to a last line without an end"
+file = "lines/lines.lu"
+edits = [['let gap = if text == "" || text.ends_with("\n") then "" else over', 'let gap = ""']]
+family = "lines"
+red = ["edit.add.behind.a.cut.line"]
+
+[[plant]]
+name = "end a new line as on other systems"
+file = "lines/lines.lu"
+edits = [['if text.contains("\r\n") then "\r\n" else "\n"', '"\n"']]
+family = "lines"
+red = ["edit.add.crlf"]
+
+[[plant]]
+name = "forget the end of a line without a value"
+file = "lines/lines.lu"
+edits = [['if line.ends_with("\r") then "\r" else ""', '""']]
+family = "lines"
+red = ["edit.nothing.there.crlf"]
+
+[[plant]]
+name = "write into the file itself"
+file = "store/store.lu"
+edits = [["fs.move_file(beside, file)", "fs.write_text(file, text)"]]
+family = "store"
+red = ["save.whole", "save.synced", "save.full-disk", "save.link", "save.mode", "save.raced"]
+
+[[plant]]
+name = "never give the new file its name"
+file = "store/store.lu"
+edits = [["fs.move_file(beside, file)", "fs.remove(beside)"]]
+family = "store"
+red = ["save.whole", "save.synced", "save.full-disk", "save.link", "save.mode", "save.raced", "limit.rename-instant",
+       "limit.silent-disk.save", "save.two", "save.new"]
+
+[[plant]]
+name = "stumble over what a killed program left"
+file = "store/store.lu"
+edits = [["    fs.remove(file) else |_| {}\n    var f", "    var f"]]
+family = "store"
+red = ["save.whole", "save.raced"]
+
+[[plant]]
+name = "give the name before the bytes are on the disk"
+file = "store/store.lu"
+edits = [["    if good { fs.sync(mut f) else |_| { good = false } }\n", ""]]
+family = "store"
+red = ["save.synced", "save.full-disk", "save.raced"]
+
+[[plant]]
+name = "leave the folder to a loss of power"
+file = "store/store.lu"
+edits = [["        fs.sync_dir(folder) else |_| {}\n", ""]]
+family = "store"
+red = ["save.synced", "save.whole"]
+
+[[plant]]
+name = "believe a write that failed"
+file = "store/store.lu"
+edits = [["fs.write(mut f, text) else |_| { good = false }", "fs.write(mut f, text) else |_| {}"]]
+family = "store"
+red = ["save.full-disk"]
+
+[[plant]]
+name = "put a file in the place of a link"
+file = "store/store.lu"
+edits = [["if info.kind != 3 { return copy path }", "if info.kind != 9 { return copy path }"],
+         ["if info.kind != 0 { return no(ODD) }", "if info.kind != 0 && info.kind != 3 { return no(ODD) }"]]
+family = "store"
+red = ["save.link", "save.link.to.nothing"]
+
+[[plant]]
+name = "make every file private"
+file = "store/store.lu"
+edits = [["lay(beside, text, old.mode)", "lay(beside, text, OWN_FILE)"]]
+family = "store"
+red = ["save.mode"]
+
+[[plant]]
+name = "replace a file that may not be written"
+file = "store/store.lu"
+edits = [["    fs.access(file, WRITE) else |_| { return no(DENIED) }\n", "    if WRITE < 0 { return no(DENIED) }\n"]]
+family = "store"
+red = ["save.read-only"]
+
+[[plant]]
+name = "do not look again before the rename"
+file = "store/store.lu"
+edits = [["if now.why != SAVED || now.is_there != old.is_there || now.text != old.text { continue }", "if now.why > FAILED { continue }"]]
+family = "store"
+red = ["save.raced"]
+
+[[plant]]
+name = "save beside another that saves"
+file = "store/store.lu"
+edits = [["busy => { busy = true },", "busy => { busy = false },"]]
+family = "store"
+red = ["save.two"]
+
+[[plant]]
+name = "make the file larger than the desktop reads"
+file = "store/store.lu"
+edits = [["        if text.len > LARGEST { return LARGE }\n", ""]]
+family = "store"
+red = ["save.bad"]
+
+[[plant]]
+name = "let everybody look into a new folder"
+file = "store/store.lu"
+edits = [["const OWN_FOLDER: int = 448", "const OWN_FOLDER: int = 493"]]
+family = "store"
+red = ["save.new"]
+
+[[plant]]
+name = "write what stands there already"
+file = "store/store.lu"
+edits = [["if old.is_there && text == old.text { return SAME }", "if old.is_there && text == old.text && name == \"\" { return SAME }"]]
+family = "store"
+red = ["save.same"]
