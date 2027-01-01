@@ -1,5 +1,5 @@
 # Copied unchanged from github.com/wolffe-lang/horizon, gen/client/settings.lu and client/conn.lu, at the commit on the next line.
 # The rows run against the server of the same commit.
-commit 4ccc53507ef110104fabd6334722eeec758f76d4
+commit 4d2555c06e655e54c7d2d986bcfc27123e2cda05
 46e49891daa3a6bef6ec3a84bd747e6ae901024c0c0cf3cafb5cda5cde9970cd  settings.lu
 9def9a0126d601dfe17850adba9655801399e4eb43d444363be372383d663e30  conn.lu
