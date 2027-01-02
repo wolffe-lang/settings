@@ -33,11 +33,12 @@ does not answer, the window stands still until the disk does.
 ```sh
 python3 -I tools/fetch-toolchain     # the pinned wolf and lupin, into .wolf-bin/
 python3 -I tools/fetch-libraries     # the toolkit and what it draws with, at the commits in pins/, into .deps/
-python3 -I tools/build               # settings itself, into .work/settings/
+python3 -I tools/build               # settings itself, into .work/settings/; with --static, on Linux, one that needs no libraries
 python3 -I tools/build-server        # a display server without a screen, for the rows
 python3 -I tools/check-source        # licenses, formatting, what may use what
 python3 -I tools/check-rows          # every row, on every engine that can run it
 python3 -I tools/check-plants        # each planted fault turns exactly its own rows red
+python3 -I tools/draw-goldens --look DIR    # the expected pictures of the window, to look at
 ```
 
 Python 3.11 or later. Linux or macOS. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules, among them which sources may be read.

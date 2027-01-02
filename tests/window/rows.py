@@ -1,6 +1,7 @@
 """The rows of the window: the real program in a session of the real display server without a screen. A file of steps is the user's hands.
 What is looked at is the file, what a program is told that starts then, and the picture. Used by tools/check-rows."""
 import ctypes
+import itertools
 import os
 import re
 import shutil
@@ -110,6 +111,19 @@ class Home:
         seen = [c for row in rows[300:500:10] for c in row[500:800:10]]
         return sum(int(c[:2], 16) > 128 for c in seen) > len(seen) // 2
 
+    def shots(self, look, scale):
+        """The two pages that are the same everywhere, at the size that the window wishes for: {page: (what the screen shows, where the
+        window's corner is)}. The corner is where the pointer's tip stands when it is put to the window's first point."""
+        self.write(f"look = {look}\n")
+        size = f"{640 * scale} {420 * scale}"
+        away = f"screen {1280 * scale - 1} {800 * scale - 1}\npause 300\n"
+        self.use(f"{away}resize {size}\nwait size {size}\npause 400\nsave {{at}}/appearance\npoint 0 0\npause 300\nsave {{at}}/tip\n{away}" + DOWN
+                 + "save {at}/keyboard\n", "--screen", f"{1280 * scale}x{800 * scale}", "--scale", f"{scale}/1")
+        a, b = self.rows("appearance"), self.rows("tip")
+        apart = [(x, y) for y, (r, s) in enumerate(zip(a, b)) if r != s for x in range(len(r)) if r[x] != s[x]]
+        corner = min(x for x, _ in apart), min(y for _, y in apart)
+        return {page: (self.rows(page), corner) for page in ("appearance", "keyboard")}
+
     def switches(self, pid):
         """How often any thread of the process was switched away from since it began. One that wakes up is so once more when it sleeps."""
         if sys.platform == "darwin":
@@ -125,6 +139,21 @@ class Home:
 
 
 SAVE = "save {at}/"
+GOLDENS = Path(__file__).resolve().parent / "goldens"
+# The server cuts the lower corners of a window round. In points, and no less than the theme has.
+ROUND = 20
+
+
+def cut(rows, corner, scale):
+    """The window out of the screen."""
+    x, y = corner
+    return [row[x:x + 640 * scale] for row in rows[y:y + 420 * scale]]
+
+
+def written(rows):
+    """As the server writes a picture."""
+    return f"px {len(rows[0])} {len(rows)}\n" + "".join(" ".join(c if n == 1 else f"{n}*{c}" for c, n in ((c, len(list(g))) for c, g in itertools.groupby(r)))
+                                                        + "\n" for r in rows)
 
 
 def look(d):
@@ -276,6 +305,27 @@ def silent_disk(d):
     is_((d.text(), d.light("during"), d.light("after")), ("look = light\n", False, True))
 
 
+def pictures(d):
+    """Both pages in light and dark, at one and two pixels a point, are the pictures in goldens/, which tools/draw-goldens makes. They
+    have the letters that are in the program: with the desktop's font installed there are others, and then there is nothing to compare."""
+    if Path("/usr/share/fonts/inter/Inter-Regular.ttf").exists():
+        raise Wrong("the desktop's font is installed here, and the pictures are without it")
+    off = []
+    for look in ("light", "dark"):
+        for scale in (1, 2):
+            for page, (screen, corner) in d.shots(look, scale).items():
+                name, got = f"{page}-{look}-{scale}", cut(screen, corner, scale)
+                want = [[c for run in line.split() for c in ([run.split("*")[1]] * int(run.split("*")[0]) if "*" in run else [run])]
+                        for line in (GOLDENS / f"{name}.px").read_text().splitlines()[1:]]
+                edge = ROUND * scale
+                for rows in (got, want):
+                    for row in rows[-edge:]:
+                        row[:edge] = row[-edge:] = [""] * edge
+                if got != want:
+                    off.append(f"{name}: {sum(a != b for r, s in zip(got, want) for a, b in zip(r, s))} pixels")
+    is_(off, [])
+
+
 def idle(d):
     """Six seconds of nothing, and no thread of it runs: so it draws nothing, and looks at no file."""
     d.write("look = dark\n")
@@ -293,4 +343,4 @@ ROWS = [("window.look", look), ("window.new.file", new_file), ("window.repeat", 
         ("window.read.again", again), ("window.wrong.lines", wrong_lines), ("window.odd.value", odd), ("window.decided", decided),
         ("window.refused", refused), ("window.elsewhere", elsewhere), ("window.path.said", path_said), ("window.no.group", no_group),
         ("window.server.gone", server_gone), ("program.words", words), ("window.idle", idle),
-        ("limit.silent-disk.window", silent_disk)]
+        ("limit.silent-disk.window", silent_disk), ("window.pictures", pictures)]
