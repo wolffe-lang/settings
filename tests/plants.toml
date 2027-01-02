@@ -191,3 +191,206 @@ file = "lines/lines.lu"
 edits = [["        if after(line, name) >= 0 {\n            left", "        if next <= text.len && after(line, name) >= 0 {\n            left"]]
 family = "lines"
 red = ["edit.out.last"]
+
+[[plant]]
+name = "show what was pressed before the desktop has answered"
+file = "window/window.lu"
+edits = [["    if s.came == state.QUIET { ask(mut k) }\n", "    if s.came == state.QUIET && name == \"\" { ask(mut k) }\n    if name == \"look\" { s.look = if value == \"light\" then 0 else 1 }\n"]]
+family = "window"
+red = ["window.look", "window.elsewhere", "limit.silent-disk.window"]
+
+[[plant]]
+name = "forget to ask after a change"
+file = "window/window.lu"
+edits = [["    if s.came == state.QUIET { ask(mut k) }\n", "    if s.came == state.QUIET && name == \"\" { ask(mut k) }\n"]]
+family = "window"
+red = ["window.look", "window.elsewhere", "limit.silent-disk.window"]
+
+[[plant]]
+name = "do not ask when opened"
+file = "window/window.lu"
+edits = [["        ask(mut k)\n        hear(mut k, mut s)\n", "        hear(mut k, mut s)\n"]]
+family = "window"
+red = ["window.reads.when.opened"]
+
+[[plant]]
+name = "let Read Again do nothing"
+file = "window/window.lu"
+edits = [["        if state.can_change(s) { ask(mut k) }\n", ""]]
+family = "window"
+red = ["window.read.again"]
+
+[[plant]]
+name = "say that every line is used"
+file = "window/window.lu"
+edits = [["words.wrong(s.wrong)", "words.wrong(0)"], ["let shown = if told > 6 then 6 else told", "let shown = if told > 6 then 6 else 0"], ["words.more(shown, s.wrong)", "words.more(shown, shown)"]]
+family = "window"
+red = ["window.wrong.lines"]
+
+[[plant]]
+name = "take the nearest option for an odd value"
+file = "state/state.lu"
+edits = [["    for i in 0..all.len { if all[i] == value { return i } }\n    -1\n", "    for i in 0..all.len { if all[i] == value { return i } }\n    1\n"]]
+family = "window"
+red = ["window.odd.value"]
+
+[[plant]]
+name = "let light and dark be chosen against an option"
+file = "window/window.lu"
+edits = [["state.can_change(s) && !s.is_decided", "state.can_change(s)"]]
+family = "window"
+red = ["window.decided"]
+
+[[plant]]
+name = "say nothing of a refused change"
+file = "window/window.lu"
+edits = [["words.came(s.came)", "words.came(state.QUIET)"]]
+family = "window"
+red = ["window.refused"]
+
+[[plant]]
+name = "build the path from the environment"
+file = "window/window.lu"
+edits = [["    let came = store.save(path, name, value)", "    let came = store.save(\"{env.get(\"HOME\") else path}/.config/aurora/settings\", name, value)"], ["use std.fs\n", "use std.env\nuse std.fs\n"]]
+family = "window"
+red = ["window.path.said"]
+
+[[plant]]
+name = "save what is typed to try"
+file = "window/window.lu"
+edits = [["    let _new = edit.apply(mut l.field, e.how, e.extends, e.text, e.at)\n", "    let _new = edit.apply(mut l.field, e.how, e.extends, e.text, e.at)\n                    set(mut k, mut s, \"try\", edit.text(l.field))\n"]]
+family = "window"
+red = ["window.try"]
+
+[[plant]]
+name = "mix up the two times"
+file = "window/window.lu"
+edits = [["set(mut k, mut s, \"repeat_interval\", ", "set(mut k, mut s, \"repeat_delay\", "]]
+family = "window"
+red = ["window.repeat"]
+
+[[plant]]
+name = "wake four times a second"
+file = "window/window.lu"
+edits = [["if ui.wants_page(u) then 0 else -1", "if ui.wants_page(u) then 0 else 250"]]
+family = "window"
+red = ["window.idle"]
+
+[[plant]]
+name = "end well when the desktop is gone"
+file = "window/window.lu"
+edits = [["                    status = 1\n", ""]]
+family = "window"
+red = ["window.server.gone"]
+
+[[plant]]
+name = "do not look who started it"
+file = "start/start.lu"
+edits = [["    if user == 0 then ROOT else WINDOW", "    if user < -5 then ROOT else WINDOW"]]
+family = "state"
+red = ["start.words"]
+
+[[plant]]
+name = "keep what was mended"
+file = "state/state.lu"
+edits = [["    (mut s.lines).reset()\n    (mut s.words).reset()\n", ""]]
+family = "state"
+red = ["state.lines.again", "state.lines.gone"]
+
+[[plant]]
+name = "do not make the folder"
+file = "store/store.lu"
+edits = [["let made = make(folder)", "let made = if fs.is_dir(folder) then SAVED else DENIED"]]
+family = "window"
+red = ["window.new.file"]
+
+[[plant]]
+name = "say nothing where the group is missing"
+file = "window/window.lu"
+edits = [["words.stage(s)", "if l.page < 0 then words.stage(s) else \"\""]]
+family = "window"
+red = ["window.no.group"]
+
+[[plant]]
+name = "end as if the words were good"
+file = "settings.lu"
+edits = [["return 2", "return 0"]]
+family = "window"
+red = ["program.words"]
+
+[[plant]]
+name = "let things be changed before anything is known"
+file = "state/state.lu"
+edits = [["stage: WAITS,", "stage: HERE,"]]
+family = "state"
+red = ["state.waits"]
+
+[[plant]]
+name = "mix up what was heard"
+file = "state/state.lu"
+edits = [["    s.delay = delay\n    s.interval = interval\n", "    s.delay = interval\n    s.interval = delay\n"]]
+family = "state"
+red = ["state.here"]
+
+[[plant]]
+name = "lose where the file is"
+file = "state/state.lu"
+edits = [["    for b in path { (mut s.file).push(b) }", "    for b in path { if b as int < 0 { (mut s.file).push(b) } }"]]
+family = "state"
+red = ["state.file"]
+
+[[plant]]
+name = "take every reason from the first line"
+file = "state/state.lu"
+edits = [["from += s.lines[2 * i + 1]", "from += s.lines[2 * i + 1] * 0"]]
+family = "state"
+red = ["state.lines"]
+
+[[plant]]
+name = "forget that an option chose"
+file = "state/state.lu"
+edits = [["    s.is_decided = is_decided\n", "    s.is_decided = is_decided && wrong > 9\n"]]
+family = "state"
+red = ["state.decided"]
+
+[[plant]]
+name = "say the first option for every value"
+file = "state/state.lu"
+edits = [["if all[i] == value { return i }", "if all[i] == value { return i - i }"]]
+family = "state"
+red = ["state.place"]
+
+[[plant]]
+name = "have an option for every value"
+file = "state/state.lu"
+edits = [["{ return i } }\n    -1\n", "{ return i } }\n    1\n"]]
+family = "state"
+red = ["state.place.none"]
+
+[[plant]]
+name = "say another number than stands in the file"
+file = "words/words.lu"
+edits = [["\"{value} ms, set in the file\"", "\"{place} ms, set in the file\""]]
+family = "state"
+red = ["words.odd"]
+
+[[plant]]
+name = "have no words for one failure"
+file = "words/words.lu"
+edits = [["if why == store.LARGE {", "if why == store.SAVED {"]]
+family = "state"
+red = ["words.each.failure"]
+
+[[plant]]
+name = "count one line as several"
+file = "words/words.lu"
+edits = [["if n == 1 {", "if n == -1 {"]]
+family = "state"
+red = ["words.lines"]
+
+[[plant]]
+name = "say that the desktop is gone where the group is missing"
+file = "words/words.lu"
+edits = [["if s.stage == state.NONE {", "if s.stage == state.NONE + 9 {"]]
+family = "state"
+red = ["words.no.group"]

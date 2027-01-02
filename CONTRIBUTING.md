@@ -12,8 +12,13 @@ desktop's settings program or toolkit**, whatever its license, while working on 
 
 ## The code
 
+- `settings.lu` is the program, and `start/` reads the words behind it.
+- `window/` is what one sees, and the loop.
+- `state/` is what the desktop has said. It knows no window, file or connection.
+- `words/` is what is said to a person, in American spelling.
+- `desk/` is the display server's client, copied: change it there, and name the new commit in `desk/PIN`.
 - `lines/` changes one value in the text of the file. It knows no disk.
-- `store/` is the only place that touches the disk.
+- `store/` is the only place that is given the path of a file.
 - `tests/faults/` is a small library, in C, that makes one chosen system call fail, wait or end the program there, or lets another program
   act at that moment. Nothing that is released contains it.
 

@@ -1,0 +1,275 @@
+//! window: what one sees. `describe` says what is in the window, and the loop hears the window and the desktop, and does what
+//! was asked: save one value, and ask the desktop to read the file again. A control shows what the desktop says that holds, and
+//! so it moves only when the desktop has answered.
+
+use desk
+use state
+use std.fs
+use std.poll
+use store
+use timber.edit
+use timber.page
+use timber.theme
+use timber.ui
+use words
+
+const PAGES: str = "/all/pages"
+
+const APPEARANCE: int = 0
+
+const KEYBOARD: int = 1
+
+const ROW: int = 28
+
+const ASIDE: int = 168
+
+struct Seen {
+    page: int,
+    // To try the keyboard in. It is never saved.
+    field: edit.Edit,
+}
+
+fn say(mut v: page.Page, key: str, text: str, ink: int) {
+    if text == "" then return
+    var l = page.look(ink)
+    l.wide = page.FILL
+    page.paragraph(mut v, key, text, l)
+}
+
+fn choose(mut v: page.Page, key: str, name: str, all: List[str], at: int, enabled: bool) {
+    page.text(mut v, "{key}-name", name, page.look(theme.TEXT))
+    page.choice(mut v, key, name, at, enabled, page.NATURAL)
+    for i in 0..all.len { page.option(mut v, "{i}", all[i], enabled) }
+    page.end(mut v)
+}
+
+fn appearance(s: state.State, mut v: page.Page) {
+    let can = state.can_change(s) && !s.is_decided
+    let at = if s.stage == state.HERE then s.look else -1
+    choose(mut v, "look", "Colors", ["Light", "Dark"], at, can)
+    if s.is_decided { say(mut v, "why", words.DECIDED, theme.QUIET) }
+}
+
+fn keyboard(s: state.State, l: Seen, mut v: page.Page) {
+    let can = state.can_change(s)
+    let delay = state.place(state.delays(), s.delay)
+    let interval = state.place(state.intervals(), s.interval)
+    choose(mut v, "delay", "Repeat starts after", ["Short", "Normal", "Long"], delay, can)
+    if can { say(mut v, "delay-odd", words.odd(delay, s.delay), theme.QUIET) }
+    choose(mut v, "interval", "Repeat speed", ["Slow", "Normal", "Fast"], interval, can)
+    if can { say(mut v, "interval-odd", words.odd(interval, s.interval), theme.QUIET) }
+    page.text(mut v, "try-name", "Hold a key here to try it", page.look(theme.TEXT))
+    let text = edit.text(l.field)
+    page.field(mut v, "try", "Try the keyboard", text, l.field.caret, l.field.anchor, "", page.FILL)
+}
+
+fn file(s: state.State, mut v: page.Page) {
+    // A path may be any bytes.
+    say(mut v, "path", str_from_utf8(s.file) else "The name of the file is not text.", theme.TEXT)
+    say(mut v, "hand", words.BY_HAND, theme.QUIET)
+    page.button(mut v, "again", "Read Again", state.can_change(s), true)
+    if s.stage != state.HERE then return
+    say(mut v, "wrong", words.wrong(s.wrong), theme.TEXT)
+    // As many as there is room for in a window of the usual size.
+    let told = state.told(s)
+    let shown = if told > 6 then 6 else told
+    for i in 0..shown {
+        let (number, why) = state.line(s, i)
+        say(mut v, "wrong-{i}", words.line(number, why), theme.QUIET)
+    }
+    say(mut v, "more", words.more(shown, s.wrong), theme.QUIET)
+}
+
+fn describe(s: state.State, l: Seen) -> page.Page {
+    var v = page.page(theme.SHEET)
+    page.row(mut v, "all", page.box(page.FILL, page.FILL))
+    let names = words.pages()
+    var aside = page.box(ASIDE, page.FILL)
+    aside.ground = theme.STRIP
+    page.list(mut v, "pages", "Pages", names.len, l.page, ROW, aside)
+    for i in 0..names.len {
+        page.item(mut v, i, i == l.page, 8)
+        page.space(mut v, 8)
+        var look = page.look(theme.TEXT)
+        look.wide = page.FILL
+        page.text(mut v, "name", names[i], look)
+        page.end(mut v)
+    }
+    page.end(mut v)
+    var b = page.box(page.FILL, page.FILL)
+    b.pad = 20
+    b.gap = 10
+    page.column(mut v, "page", b)
+    if l.page == APPEARANCE {
+        appearance(s, mut v)
+    } else if l.page == KEYBOARD {
+        keyboard(s, l, mut v)
+    } else {
+        file(s, mut v)
+    }
+    say(mut v, "stage", words.stage(s), theme.TEXT)
+    say(mut v, "came", words.came(s.came), theme.DANGER)
+    page.end(mut v)
+    page.end(mut v)
+    v
+}
+
+fn complain(text: str) {
+    var err = fs.stderr()
+    fs.write(mut err, "settings: {text}\n") else |_| {}
+}
+
+fn ask(mut k: desk.Connection) {
+    let root = desk.root_settings(k.client)
+    if root.id == 0 then return
+    let _asked = desk.settings_read_again(mut k.client, root, 1)
+    desk.write_ready(mut k)
+}
+
+// What the desktop has said.
+fn hear(mut k: desk.Connection, mut s: state.State) {
+    desk.read_ready(mut k)
+    loop {
+        let e = desk.next(mut k.client)
+        if e.kind == desk.NOTHING { break }
+        if e.kind == desk.BROKEN || e.kind == desk.LINK_FAULT || e.kind == desk.LINK_GOODBYE {
+            s.stage = state.LOST
+            return
+        }
+        if e.kind == desk.SETTINGS_FILE {
+            let m = desk.as_settings_file(e) else return
+            state.hear_file(mut s, m.path)
+        } else if e.kind == desk.SETTINGS_WRONG {
+            let m = desk.as_settings_wrong(e) else return
+            state.hear_wrong(mut s, m.line, m.why)
+        } else if e.kind == desk.SETTINGS_TAKEN {
+            let m = desk.as_settings_taken(e) else return
+            state.hear_taken(
+                mut s,
+                m.look,
+                m.repeat_delay,
+                m.repeat_interval,
+                m.decided & desk.DECIDED_LOOK != 0,
+                m.wrong,
+            )
+        }
+    }
+    if !desk.is_open(k) { s.stage = state.LOST }
+}
+
+// Save a value and have it act. What holds is heard afterwards, and until then the control stays as it is.
+fn set(mut k: desk.Connection, mut s: state.State, name: str, value: str) {
+    if !state.can_change(s) then return
+    let path = str_from_utf8(s.file) else {
+        s.came = store.ODD
+        return
+    }
+    let came = store.save(path, name, value)
+    s.came = if came == store.SAVED || came == store.SAME then state.QUIET else came
+    if s.came == state.QUIET { ask(mut k) }
+}
+
+fn pressed(mut k: desk.Connection, mut s: state.State, path: str, index: int) {
+    if path == "/all/page/again" {
+        s.came = state.QUIET
+        if state.can_change(s) { ask(mut k) }
+    }
+    if index < 0 then return
+    if path == "/all/page/look" {
+        set(mut k, mut s, "look", if index == 0 then "light" else "dark")
+    }
+    if path == "/all/page/delay" { set(mut k, mut s, "repeat_delay", "{state.delays()[index]}") }
+    if path == "/all/page/interval" {
+        set(mut k, mut s, "repeat_interval", "{state.intervals()[index]}")
+    }
+}
+
+/// Open the window and stay until it is closed. Answers the status to end with.
+pub fn run_window(fonts: str) -> int {
+    let wish = ui.Wish { name: "settings", title: "Settings", wide: 640, high: 420, dark: true }
+    var u = ui.open_with(wish, fonts) else |e| {
+        complain("no window: {e}")
+        return 1
+    }
+    var k = desk.connect("settings", ["settings"]) else |e| {
+        complain("no connection for the settings: {e}")
+        ui.end(take u)
+        return 1
+    }
+    var s = state.begin()
+    if desk.root_settings(k.client).id == 0 { s.stage = state.NONE }
+    var l = Seen { page: APPEARANCE, field: edit.edit("") }
+    var w = poll.open() else return 1
+    let window = ui.watch(u, mut w) else return 1
+    var line = -1
+    if s.stage != state.NONE {
+        line = desk.watch(mut w, k, poll.READ) else return 1
+        // What was edited while nobody looked holds from now on.
+        ask(mut k)
+        hear(mut k, mut s)
+    }
+    ui.focus(mut u, PAGES)
+    var asked = poll.READ
+    var said = poll.READ
+    var status = 0
+    var going = true
+    while going {
+        // Not in the region of a turn, as the toolkit asks.
+        let want = ui.interest(mut u)
+        if want != asked { poll.modify(mut w, window, want) else |_| { return 1 } }
+        asked = want
+        if line >= 0 {
+            let more = poll.READ + (if desk.wants_write(k) then poll.WRITE else 0)
+            if more != said { poll.modify(mut w, line, more) else |_| { return 1 } }
+            said = more
+        }
+        region turn {
+            let came = poll.wait(mut w, 0, if ui.wants_page(u) then 0 else -1) else return 1
+            for r in came.ready {
+                if r.key == window { ui.ready(mut u) }
+                if r.key == line {
+                    desk.write_ready(mut k)
+                    hear(mut k, mut s)
+                }
+            }
+            if s.stage == state.LOST && line >= 0 {
+                // The line to a server that is gone is ready for ever.
+                poll.remove(mut w, line) else |_| {}
+                line = -1
+            }
+            loop {
+                let e = ui.next(mut u)
+                if e.kind == ui.NOTHING { break }
+                if e.kind == ui.OVER {
+                    complain(e.text)
+                    status = 1
+                    going = false
+                    break
+                }
+                if e.kind == ui.CLOSE {
+                    going = false
+                    break
+                }
+                if e.kind == ui.PICKED && e.path == PAGES {
+                    l.page = e.index
+                } else if e.kind == ui.PRESSED {
+                    pressed(mut k, mut s, e.path, e.index)
+                } else if e.kind == ui.EDITED {
+                    let _new = edit.apply(mut l.field, e.how, e.extends, e.text, e.at)
+                }
+            }
+            if going {
+                var v = describe(s, l)
+                let wrong = ui.show(mut u, mut v)
+                if wrong != "" {
+                    complain(wrong)
+                    return 1
+                }
+            }
+        }
+    }
+    poll.close(take w) else |_| {}
+    desk.close(take k)
+    if status == 0 { ui.end(take u) }
+    status
+}

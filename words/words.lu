@@ -1,0 +1,55 @@
+//! words: what Settings says to a person.
+
+use state
+use store
+
+/// The pages, in their order.
+pub fn pages() -> List[str] { ["Appearance", "Keyboard", "Settings File"] }
+
+/// Under a page when nothing can be changed, or "".
+pub fn stage(s: state.State) -> str {
+    if s.stage == state.NONE { return "This desktop does not let a program change its settings." }
+    if s.stage == state.LOST { return "The desktop does not answer any more. Open Settings again." }
+    ""
+}
+
+/// What came of a change, or "" if it went well.
+pub fn came(why: int) -> str {
+    if why == store.BUSY { return "Another window is saving at this moment. Try again." }
+    if why == store.DENIED { return "This file may not be changed." }
+    if why == store.NOT_TEXT { return "The file is not text. It was left as it is." }
+    if why == store.LARGE { return "The file is too large. It was left as it is." }
+    if why == store.ODD {
+        return "There is something else in the place of the file. It was left as it is."
+    }
+    if why == store.FAILED { return "The change could not be saved. The file is as it was." }
+    ""
+}
+
+/// Under a choice whose value is none of its options, or "".
+pub fn odd(place: int, value: int) -> str {
+    if place >= 0 then "" else "{value} ms, set in the file"
+}
+
+/// How many lines of the file are not used.
+pub fn wrong(n: int) -> str {
+    if n == 0 { return "Every line of the file is used." }
+    if n == 1 { return "1 line of the file is not used:" }
+    "{n} lines of the file are not used:"
+}
+
+/// One of them. Line 0 is the whole file.
+pub fn line(number: int, why: str) -> str {
+    if number == 0 then "The file is not used: {why}" else "Line {number}: {why}"
+}
+
+/// Under those that were told, if there are more, or "".
+pub fn more(told: int, all: int) -> str {
+    if told < all then "and {all - told} more" else ""
+}
+
+/// Why light and dark cannot be chosen.
+pub const DECIDED: str = "Chosen when the desktop started."
+
+/// What is not seen by itself.
+pub const BY_HAND: str = "You may edit the file yourself. What you change there holds when you press Read Again, at the next change made here, when Settings is opened, and in the next session."

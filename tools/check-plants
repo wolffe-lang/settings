@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Each planted fault in tests/plants.toml must turn its own rows red, and no others.
 
-    python3 -I tools/check-plants [--only WORDS]...     every fault, in a copy of the tree, on the native build
+    python3 -I tools/check-plants [--only WORDS]... [--family NAME]... [--part N/M]
+                                                       every fault, in a copy of the tree, on the native build
     python3 -I tools/check-plants --into DIR NAME       a copy of the tree with this fault in it, to look at
     python3 -I tools/check-plants --list                the names
 
@@ -23,8 +24,11 @@ FORMS = {"edit.nothing.there", "edit.twice.equal", "edit.add", "edit.add.first"}
 
 def fresh(to):
     shutil.rmtree(to, ignore_errors=True)
-    shutil.copytree(ROOT, to, symlinks=True, ignore=shutil.ignore_patterns(".git", ".work", ".wolf-bin"))
-    (to / ".wolf-bin").symlink_to(ROOT / ".wolf-bin")
+    shutil.copytree(ROOT, to, symlinks=True, ignore=shutil.ignore_patterns(".git", ".work", ".wolf-bin", ".deps"))
+    for name in (".wolf-bin", ".deps", ".work/server"):
+        if (ROOT / name).exists():
+            (to / name).parent.mkdir(exist_ok=True)
+            (to / name).symlink_to(ROOT / name)
 
 
 def spoil(plant, base):
@@ -46,14 +50,16 @@ def rows(family, tree):
 
 
 def named():
-    text = (ROOT / "tools" / "check-rows").read_text()
-    return {*re.findall(r'\("((?:save|limit)\.[^"]+)", \w+\)', text),
-            *re.findall(r'^ *is\(\s*"([^"]+)"', (ROOT / "tests" / "lines" / "main.lu").read_text(), re.M)}
+    live = "".join((ROOT / x).read_text() for x in ("tools/check-rows", "tests/window/rows.py"))
+    return {*re.findall(r'\("((?:save|limit|window|program)\.[^"]+)", \w+\)', live),
+            *(n for f in ("lines", "state") for n in re.findall(r'^ *is\(\s*"([^"]+)"', (ROOT / "tests" / f / "main.lu").read_text(), re.M))}
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--only", action="append")
+    p.add_argument("--family", action="append")
+    p.add_argument("--part", help="N/M: of those that are left the Nth of M parts")
     p.add_argument("--list", action="store_true")
     p.add_argument("--into", nargs=2)
     a = p.parse_args()
@@ -69,7 +75,10 @@ def main():
     bare, strange = named() - caught - FORMS, caught - named()
     if bare or strange:
         raise SystemExit(f"FAIL no fault for {sorted(bare)}; no such row {sorted(strange)}")
-    plants = [x for x in plants if not a.only or any(o in x["name"] for o in a.only)]
+    plants = [x for x in plants if (not a.only or any(o in x["name"] for o in a.only)) and (not a.family or x["family"] in a.family)]
+    if a.part:
+        n, m = map(int, a.part.split("/"))
+        plants = plants[n - 1::m]
     exact = 0
     for family in sorted({x["family"] for x in plants}):
         fresh(COPY)

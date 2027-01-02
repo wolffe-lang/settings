@@ -1,0 +1,27 @@
+//! start: what the words behind the program's name ask for.
+
+/// How it is called.
+pub const USAGE: str = "usage: settings [--help | --version]"
+
+/// Open the window.
+pub const WINDOW: int = 0
+
+/// Say how it is called.
+pub const HELP: int = 1
+
+/// Say which version it is.
+pub const VERSION: int = 2
+
+/// The words make no sense.
+pub const WRONG: int = 3
+
+/// Root started it. The file would be root's, and the desktop is another user's.
+pub const ROOT: int = 4
+
+/// What to do for these words and this user.
+pub fn read(words: List[str], user: int) -> int {
+    if words.len == 1 && words[0] == "--help" { return HELP }
+    if words.len == 1 && words[0] == "--version" { return VERSION }
+    if words.len > 0 { return WRONG }
+    if user == 0 then ROOT else WINDOW
+}
